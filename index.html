@@ -465,7 +465,7 @@ function face(d){shown=d.key;const a=d.c,R=RANKS[d.rank],v=$('v-garage');v.style
  const p=$('plate');p.classList.remove('in');void p.offsetWidth;p.classList.add('in');
  const s=[[a.hp,'Horsepower',a.hp/8],[a.accel.toFixed(1)+' s','0 to 100',(14-a.accel)/12*100],[a.top,'km/h top',a.top/3.6],[a.kg.toLocaleString('en'),'Kilograms',(3000-a.kg)/22]];$('st').innerHTML=s.map(([n,l])=>`<div><b>${n}</b><span>${l}</span><i style="--v:0%"></i></div>`).join('');requestAnimationFrame(()=>requestAnimationFrame(()=>[...$('st').children].forEach((e,i)=>e.lastChild.style.setProperty('--v',clamp(s[i][2],4,100)+'%'))));
  $('gtune').hidden=$('gdrive').hidden=false;clearTimeout(bayT);bayT=setTimeout(()=>stand(d),bay?260:0)}
-async function stand(d){const img=$('bayp');if(!bay){pic(d.img).then(i=>{if(i&&!bay&&shown===d.key){img.src=i.src;img.style.opacity=1}})}
+async function stand(d){const img=$('bayp');if(!bay){pic(d.img).then(i=>{if(i&&!bay&&shown===d.key){img.src=i.src||i.toDataURL('image/png');img.style.opacity=1}})}
  if(bayOff||run)return;try{if(!bay){bayP??=import('./drive/showroom.js').then(M=>M.createShowroom($('bay'),{theme:store.get('settings',{}).theme||'workshop',onError(){bay?.dispose();bay=bayP=null;bayOff=true;img.style.opacity=1}}));bay=await bayP}
   if(tabNow!=='garage'||run){bay.pause(true);return}bay.pause(false);let glb=null;try{glb=await idb('readonly',s=>s.get(d.key))}catch{}if(shown!==d.key)return;const P=innerHeight>innerWidth;bay.view.shiftY=P?-.02:0;bay.view.zoom=P?1.12:1;bay.view.shiftX=P?0:-.16;if(await bay.show(d.sim||roughSim(d.c),d.custom,glb))img.style.opacity=0}
  catch(e){console.error(e);bayOff=true;bay=null;img.style.opacity=1}}
