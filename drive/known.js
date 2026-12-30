@@ -68,13 +68,23 @@ const PARTS = [
   [/corvette.*(c8|202)/, { tyreF: '245/35R19', tyreR: '305/30R20' }], [/civic.*(type ?r|fl5)/, { tyreF: '265/30R19', tyreR: '265/30R19', diff: 'lsd' }], [/gr ?yaris/, { tyreF: '225/40R18', tyreR: '225/40R18' }], [/(gr ?86|brz)/, { tyreF: '215/40R18', tyreR: '215/40R18', diff: 'lsd' }],
 ];
 export const parts = t => { t = String(t).toLowerCase(); return PARTS.find(p => p[0].test(t))?.[1] || null; };
+// The very cars the shapes above were measured from. A relative (an older generation, a sister model) shares only the family look:
+// its own measured size, outline and lamps come first, so it doesn't turn into its cousin.
+const EXACT = /bmw.*\b(m3|m4)\b|bmw.*g8[0-3]|bmw.*\bm2\b.*(g87|202[3-9])|bmw.*\bm5\b.*(f90|201[89]|202[0-3])|hurac|aventador|lambo.*urus|ferrari.*(458|488|f8|pista|812|296|sf90)|mclaren.*(720|750|765)|porsche.*(992|911.*20(19|2\d))|porsche.*(718|982)|taycan|audi.*r8.*20(1[5-9]|2\d)|rs ?6.*(c8|20(19|2\d))|gt-?r\b.*(r35|nissan)|nissan.*(r35|gt-?r\b)|supra|gr ?86|brz.*202|gr ?yaris|gr ?corolla|(fl5|type ?r.*202[2-9])|golf.*(mk ?[78]|20(1[3-9]|2\d))|mustang.*20(1[5-9]|2\d)|corvette.*(c8|202)|tesla|xiaomi.*su7|byd.*seal\b|g ?63|amg gt|r34|rx-?7.*(fd|199|200)|hi-?lux.*20(1[5-9]|2\d)|ranger.*202[2-9]|(lc ?300|land ?cruiser.*(300|202[1-9]))/;
+const near = (a, b, lo, hi) => Number.isFinite(+a) && +a > b * lo && +a < b * hi;
 const PK = ['length', 'width', 'height', 'wheelbase', 'frontOverhang', 'clearance', 'track', 'tyre'];
 export const count = T.length;
 export function find(text) { const t = String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '), y = +(t.match(/\b(19|20)\d\d\b/) || [])[0] || 2020; return T.find(r => r[0].test(t) && !r[5 + 1]?.(y)) || null; }
 // Lay the known shape over what the lookup measured, keeping what only the photo can tell.
 export function apply(text, sim) {
-  const r = find(text); if (!r) return null; const [, style, d, p, look, ft] = r, a = sim.look || {}, o = { ...sim };
+  const r = find(text); if (!r) return null; const [, style, d, p, look, ft] = r, a = sim.look || {}, o = { ...sim }, exact = EXACT.test(String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '));
   if (a.doors === 4 && style === 'coupe' && sim.style === 'sedan') return null; // a saloon version of a coupe entry
+  if (!exact && sim.dims && sim.profile) { // a relative: keep what was measured for it, and use the family only to steady it
+    if (sim.style && sim.style !== style && !(sim.style === 'convertible' || /super|coupe/.test(sim.style) && /super|coupe/.test(style))) return null;
+    o.dims = Object.fromEntries(PK.map((k, i) => [k, near(sim.dims[k], d[i], k === 'clearance' ? .6 : .82, k === 'clearance' ? 2 : 1.2) ? +sim.dims[k] : d[i]])); const P = sim.profile, m = (v, f) => near(v, f, .8, 1.22) ? +v * .65 + f * .35 : f, xy = (v, i) => [m(v?.[0], p[i]), m(v?.[1], p[i + 1])];
+    o.profile = { noseY: m(P.noseY, p[0]), hoodY: m(P.hoodY, p[1]), cowl: xy(P.cowl, 2), roofFront: xy(P.roofFront, 4), roofPeak: [m(P.roofPeak?.[0], p[6]), 1], roofRear: xy(P.roofRear, 7), deck: xy(P.deck, 9), tailY: m(P.tailY, p[11]), beltY: m(P.beltY, p[12]) };
+    const { details, ...fam } = look, own = Object.fromEntries(Object.entries(a).filter(([, v]) => v !== '' && v != null)), f2 = { ...ft }; for (const [k, v] of Object.entries(a.features || {})) if (Number.isFinite(+v)) f2[k] = ft && k in ft ? +v * .65 + ft[k] * .35 : +v; o.look = { ...fam, ...own, features: f2 }; o.style = sim.style || style; return o;
+  }
   o.style = sim.style === 'convertible' && (style === 'coupe' || style === 'super') ? (style === 'super' ? 'super' : 'convertible') : style;
   o.dims = Object.fromEntries(PK.map((k, i) => [k, d[i]])); o.profile = { noseY: p[0], hoodY: p[1], cowl: [p[2], p[3]], roofFront: [p[4], p[5]], roofPeak: [p[6], 1], roofRear: [p[7], p[8]], deck: [p[9], p[10]], tailY: p[11], beltY: p[12] };
   const seen = a.features || {}; o.look = { ...a, ...look, spoiler: a.spoiler && a.spoiler !== 'none' ? a.spoiler : look.spoiler, rim: a.rim || look.rim, features: ft ? { ...ft, canards: seen.canards || 0, splitter: Math.max(ft.splitter, seen.splitter || 0) } : seen }; if (look.details) o.look.details = [...look.details, ...(a.details || []).filter(q => q.t === 'flap')]; else if (a.details) o.look.details = a.details; o.known = 1; return o;

@@ -12,7 +12,8 @@ import { Scatter } from './world-scatter.js';
 import { createMirror } from './world-mirror.js';
 import { DRAW, CLASS, ONE_LOD } from './world.js';
 import { buildNet, SIZE, HALF, CELL, N, WATER, QUAY } from './world-roam-net.js';
-import { landUse, createSolids, layoutRoam, drawMap, places } from './world-roam-place.js';
+import { landUse, createSolids, layoutRoam, drawLand, places } from './world-roam-place.js';
+import { createMap } from './minimap.js';
 import { roamRoadMaterial, roamLandMaterial, roamWaterMaterial } from './world-roam-mat.js';
 import { createRoamTraffic } from './world-roam-traffic.js';
 import { createLife } from './world-life.js';
@@ -92,9 +93,9 @@ export async function createRoam(renderer, scene, { seed, quality, makeTrafficCa
   const v = { x: 1e9, z: 0, fx: 0, fz: 1, tan: 1 }, dir = new THREE.Vector3(); let frame = 0, pend = 0, camY = 2, tx = 1e9, tz = 0, tick = 0;
   function cull(camera, force) { camera.getWorldDirection(dir); const e = camera.matrixWorld.elements, l = Math.hypot(dir.x, dir.z) || 1, fx = dir.x / l, fz = dir.z / l, tan = Math.min(4, Math.tan(Math.atan(1 / camera.projectionMatrix.elements[0]) + .2) / Math.max(.25, l)), mv = Math.hypot(e[12] - v.x, e[14] - v.z), turned = fx * v.fx + fz * v.fz, all = force || mv > 60 || turned < .9; if (!all && mv < 4 && turned > .9962 && Math.abs(tan - v.tan) < .05) { if (pend === 0) return; } else pend = 3;
     v.x = e[12]; v.z = e[14]; v.fx = fx; v.fz = fz; v.tan = tan; const k = Q.far / 1600, kOf = s => s.dist.at(-1) > 200 ? Math.max(.45, k) : lerp(.6, 1, Math.min(1.25, Q.density)); if (all) { pend = 0; for (const s of scat) s.gather(v, kOf(s)); return; } pend--; for (const s of scat) if (s.slot % 3 === pend) s.gather(v, kOf(s)); }
-  const S = { grip: 1, rough: 0, type: 'road', dirt: false }, st = track.at(0); let mapC = null; const s0 = (() => { let b = 0, bd = 1e9; for (let s = 0; s < track.length; s += 4) { const p = track.at(s), d = Math.hypot(p.x + 452, p.z - 30); if (d < bd) { bd = d; b = s; } } return b; })(); void st;
+  const S = { grip: 1, rough: 0, type: 'road', dirt: false }, st = track.at(0); const s0 = (() => { let b = 0, bd = 1e9; for (let s = 0; s < track.length; s += 4) { const p = track.at(s), d = Math.hypot(p.x + 452, p.z - 30); if (d < bd) { bd = d; b = s; } } return b; })(); void st;
   const api = {
-    track, map: { size: SIZE, minX: -HALF, minZ: -HALF, get canvas() { return mapC ??= drawMap(net, use, lay.builds); }, places, roadAt(x, z) { const n = net.nearest(x, z); return n.over < 8 ? n.e.road : null; } }, name: 'roam', open: true, reflections: true, waterNear: false, height, normal: net.normal, urban: use.urban,
+    track, map: createMap(net, lay.builds, places, { size: SIZE, half: HALF, terrain: () => drawLand(net, use) }), name: 'roam', open: true, reflections: true, waterNear: false, height, normal: net.normal, urban: use.urban,
     solid: sol.solid, start: (() => { const p = track.at(s0), d = 1.75; return { x: p.x + p.tz * d, z: p.z - p.tx * d, yaw: Math.atan2(p.tx, p.tz), s: s0 }; })(),
     update(dt, camera, car) {
       W.uT.value = (W.uT.value + dt) % 3600; const night = smooth(.25, .6, U.uNight.value); W.uLamp.value.z = frame < 2 ? night : damp(W.uLamp.value.z, night, 3, Math.min(dt, .1));
