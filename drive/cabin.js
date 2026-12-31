@@ -6,6 +6,7 @@ import { layout } from './specs.js';
 import { Builder, lift, lin, mixc, fillet, curve, rrect, frame, xf, T, mul, rows, recolor, bakeVolume } from './cabin-geo.js';
 import { pbr, iconAtlas, cell, cabMat, makeUniforms, keepAlpha } from './cabin-tex.js';
 import { buildWheel, wheelBadge, buildColumn, buildDriver, PART } from './cabin-wheel.js';
+import { buildFlow } from './cabin-flow.js';
 import { createHands } from './cabin-hands.js';
 import { analogPlan, analogCluster, digitalCluster, centreScreen, angle, scales } from './cabin-gauges.js';
 import { createGlass, createMirror, sheet } from './cabin-glass.js';
@@ -21,7 +22,7 @@ const STYLES = { // surface choices per style; accent also tints stitching and n
 function palette(spec, custom, st) {
   const c = spec.cabin, seat = lift(custom.seat || c.seat, .012), light = seat[0] + seat[1] + seat[2] > .9, acc = lin(c.accent || st.accent), sat = Math.max(...seat) - Math.min(...seat) > .08;
   return { dash: lift(custom.dash || c.dash, .026), trim: lift(custom.trim || c.trim, .016), seat, seat2: light ? seat.map(v => v * .62) : mixc(seat, [.03, .03, .032], .72), dark: [.014, .014, .015], black: [.017, .017, .018], button: [.030, .031, .033], grey: [.10, .10, .105], white: [.86, .87, .88], print: [.70, .72, .74], red: [.75, .05, .03], accent: acc, chrome: [.86, .86, .87], satin: [.52, .53, .55], brush: [.70, .70, .71],
-    liner: spec.style === 'super' ? [.135, .132, .140] : lift(st.liner, .0), carpet: light ? [.09, .088, .085] : [.040, .040, .043], rim: [.026, .026, .028], pad: [.030, .030, .032], decoTint: st.decoTint, jeans: [.040, .048, .066], stitch: sat && c.style !== 'classic' ? mixc(seat, [.7, .7, .7], .22) : c.style === 'sport' ? acc.map(v => v * .9 + .02) : c.style === 'utility' ? [.24, .24, .25] : light ? [.62, .61, .58] : [.42, .42, .43], amb: [1, 1, 1], needle: lin(st.needle),
+    liner: spec.style === 'super' ? (c.shape === 'flow' ? [.30, .295, .31] : [.135, .132, .140]) : lift(st.liner, .0), carpet: light ? [.09, .088, .085] : [.040, .040, .043], rim: [.026, .026, .028], pad: [.030, .030, .032], decoTint: st.decoTint, jeans: [.040, .048, .066], stitch: sat && c.style !== 'classic' ? mixc(seat, [.7, .7, .7], .22) : c.style === 'sport' ? acc.map(v => v * .9 + .02) : c.style === 'utility' ? [.24, .24, .25] : light ? [.62, .61, .58] : [.42, .42, .43], amb: [1, 1, 1], needle: lin(st.needle),
     ...({ sport: { glove: [.048, .048, .052], gloveB: [.165, .165, .175], gloveC: acc.map(v => v * .42 + .008), gloveStitch: [.5, .5, .52], sleeve: [.066, .074, .096] }, classic: { glove: [.20, .098, .045], gloveB: [.25, .125, .060], gloveC: [.15, .070, .032], gloveStitch: [.55, .42, .28], sleeve: [.075, .100, .155] }, luxury: { glove: [.075, .046, .030], gloveB: [.095, .060, .040], gloveC: [.060, .036, .024], gloveStitch: [.40, .30, .20], sleeve: [.050, .054, .066] }, utility: { glove: [.115, .098, .070], gloveB: [.060, .061, .060], gloveC: [.030, .030, .030], gloveStitch: [.45, .40, .30], sleeve: [.105, .082, .045] }, family: { glove: [.060, .062, .068], gloveB: [.100, .103, .112], gloveC: [.060, .062, .068], gloveStitch: [.28, .29, .31], sleeve: [.115, .120, .132] } }[c.style]), rubber: [.02, .02, .021], mat: [.028, .028, .030] };
 }
 
@@ -40,6 +41,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
   const browY = x => yb + (sport ? .012 : .006) * Math.exp(-((x / .22) ** 2)) - (classic ? 0 : .014) * smooth(.55, 1, abs(x) / DW);
 
   // ---------- dash: three lofted layers across the car ----------
+  const flow = spec.cabin.shape === 'flow'; B.mute = flow;
   const xs = rows(46, t => { const x = lerp(-DW, DW, t); return x; }), dashAO = 1;
   const upper = x => { const z = brow(x), y = browY(x), f = max(zF(x), z + .05), r = classic ? .030 : util ? .022 : .026, m = lerp(z, f, .45); return fillet([[f, yF], [f - .035, yF + .006, .02], [m, y + .010, .06], [z, y, r], [z + .012, y - .048, .014], [z + .05, y - .052]], 4).map(([a, b]) => [x, b, a]); };
   B.loft('pad', xs.map(upper), { col: 'dash', ao: (u, v) => 1 });
@@ -72,13 +74,14 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
     B.loft('pad', [[-.05, .0], [.02, .012], [.10, .0]].map(([d, h]) => rows(24, t => { const a = t * 2 * PI; return [ex + cos(a) * (.09 + d * .2), clC[1] - clH / 2 - .005 + h + sin(a) * .012, clC[2] + d]; })), { closed: true, col: 'dash', ao: .6 });
   }
 
+  B.mute = false;
   // ---------- displays ----------
   const uni = makeUniforms(), parts = uni.uParts.value, accentCss = st.accent, meshes = [], screens = [], plan = digital ? null : analogPlan(spec), cluster = digital ? digitalCluster(spec, clW, clH, aniso, accentCss) : analogCluster(spec, plan, aniso, accentCss);
   const face = (name, m, w, h, r, bend = 0) => { const o = rrect(1, 1, 1e-3, 1), n = 12, P = [], I = [], UV = []; for (let j = 0; j <= 1; j++) for (let i = 0; i <= n; i++) { const u = i / n, x = (u - .5) * w; P.push([x, (j - .5) * h, bend * (u - .5) ** 2]); UV.push([u, j]); if (i < n && !j) I.push(i, i + 1, i + n + 1, i + 1, i + n + 2, i + n + 1); } B.mesh(name, P, I, UV, { m, col: [1, 1, 1], ao: .62 }); };
   const hasScreen = spec.cabin.screen && !classic; let scr = null, mS = null, sw = 0, sh = 0;
   if (hasScreen) {
     if (pan) { sw = .325; sh = .118; mS = mul(mC, T(S * .325, 0, .012), RY(-S * .10)); }
-    else { sw = fam ? .315 : util ? .235 : .262; sh = fam ? .182 : util ? .148 : .140; const y = ey - (fam ? .128 : .136) - sh / 2; mS = frame([S * (fam ? -.030 : -.008), y, zb - .030], S * .17, .13); }
+    else { sw = fam ? .315 : util ? .235 : .262; sh = fam ? .182 : util ? .148 : .140; const y = ey - (fam ? .128 : .136) - sh / 2; mS = flow ? frame([0, y + .012, zb + .012], S * .06, .16) : frame([S * (fam ? -.030 : -.008), y, zb - .030], S * .17, .13); if (flow) { sw = .236; sh = .126; mS = frame([-S * max(0, sw / 2 - (abs(ex) - shW - .050)), yb - .018 - sh * .5 + .030, zb + .004], S * .05, .18); } }
     scr = centreScreen(spec, sw, sh, aniso, accentCss); face('screen', mS, sw, sh);
     if (!pan) { B.slab('gloss', sw + .014, sh + .014, .010, .012, .0025, { m: mul(mS, T(0, 0, -.0006)), col: 'black', c: 6 }); B.slab('metal', sw + .0165, sh + .0165, .0075, .0132, .002, { m: mul(mS, T(0, 0, -.0032)), col: 'satin', c: 6 }); B.slab('plastic', sw * .62, sh * .66, .05, .03, .012, { m: mul(mS, T(0, -.01, -.012)), col: 'black', ao: .5 }); }
     else { const a = mul(mC, T(S * .165, 0, -.0012)), w = .67, h = .139; B.puck('gloss', i => rrect(w, h, .02, 7, i), [[0, -.016], [0, -.003], [.0012, -.0004], [.003, 0]], { m: a, col: 'black', dome: x => .10 * x * x - .0012 }); B.puck('metal', i => rrect(w + .004, h + .004, .021, 7, i), [[0, -.012], [0, -.005], [.0012, -.003], [.003, -.003]], { m: a, col: 'satin', open: true, dome: x => .10 * x * x }); }
@@ -104,7 +107,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
     B.lathe('metal', [[r * .27, -.006], [r * .27, .001], [r * .22, .0035], [r * .10, .0040], [0, .0034]], 24, { m, col: 'satin' });
   };
   const onBand = (x, dy = 0, out = .004) => { const y = bandT(browY(x)) - bh / 2 + dy, a = brow(x + .03), b = brow(x - .03); return frame([x, y, brow(x) + .009 - out], Math.atan2(a - b, .06) * -1, .02); };
-  const round = sport, oV = DW - (round ? .075 : .098), cy0 = lowT(0);
+  B.mute = flow; const round = sport, oV = DW - (round ? .075 : .098), cy0 = lowT(0);
   if (classic) for (const s of [1, -1]) slotVent(onBand(s * (DW - .10)), .125, .048, true);
   else for (const s of [1, -1]) round ? roundVent(onBand(s * oV, 0, .006), .0335) : slotVent(onBand(s * oV), .135, bh * .80, fam || lux);
 
@@ -134,6 +137,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
 
   // ---------- wheel, column, hands ----------
   const badgeM = new THREE.Matrix4();
+  B.mute = false;
   const wh = buildWheel(B, spec, st), badge = wheelBadge(spec, custom, wh.badge); badge.matrixAutoUpdate = false; root.add(badge); buildColumn(B, Wm, spec); buildDriver(B, ex, ey, ez, l.hipY, min(ez + .72, l.frontAxle - l.wheelR * .55 - .08), floor);
 
   // ---------- doors ----------
@@ -161,8 +165,9 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
     }
   };
   const vivid = () => Math.max(...colors.seat) - Math.min(...colors.seat) > .06, light = () => colors.seat[0] + colors.seat[1] + colors.seat[2] > .5 || style === 'luxury', open = spec.style === 'convertible', rows4 = spec.look.doors === 4 && spec.style !== 'super', zRear = rows4 ? max(l.roofRear.z - .02, ez - 1.25) : ez - .62;
-  for (const sd of [1, -1]) { doors(sd, zD, zR, 13, false); doors(sd, zR + .003, zRear, 5, true); B.grid('trim', 6, 6, (u, v) => [sd * (hb - .012), lerp(floor - .01, l.cowl.y - .02, u), lerp(zD - .03, l.cowl.z - .02, v)], { col: 'trim', ao: .5 }); }
+  B.mute = flow; for (const sd of [1, -1]) { doors(sd, zD, zR, 13, false); doors(sd, zR + .003, zRear, 5, true); B.grid('trim', 6, 6, (u, v) => [sd * (hb - .012), lerp(floor - .01, l.cowl.y - .02, u), lerp(zD - .03, l.cowl.z - .02, v)], { col: 'trim', ao: .5 }); }
 
+  B.mute = false;
   // ---------- pillars, roof rail, headliner, header ----------
   const roofC = curve([[l.roofFront.z, l.roofFront.y], [l.roofPeak.z, l.roofPeak.y], [l.roofRear.z, l.roofRear.y]], 24), roofY = z => { for (let i = 1; i < roofC.length; i++) if (z >= roofC[i][0]) { const a = roofC[i - 1], b = roofC[i]; return lerp(b[1], a[1], clamp((z - b[0]) / (a[0] - b[0] || 1), 0, 1)); } return roofC[24][1]; }, pil = util ? 'plastic' : 'cloth';
   const e0 = G.P(1, 0), e1 = G.P(1, 1), linerCol = 'liner';
@@ -218,11 +223,11 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
       const m = frame([cx - Math.sign(cx) * (W / 2 + .018), hip - .055, cz + .02], -Math.sign(cx) * .3, .9); B.slab('plastic', .026, .070, .026, .006, .003, { m, col: 'black' }); B.slab('gloss', .018, .014, .002, .003, .0008, { m: mul(m, T(0, .024, .0015)), col: 'red' });
     }
   };
-  const cz = ez + .085; seat(l.seatX, cz, .50); seat(-l.seatX, cz, .50); if (rows4) seat(0, zRear + .16, min(1.24, l.halfBelt * 2 - .34), true);
+  const cz = ez + .085; B.mute = flow && !spec.cabin.bucket; seat(l.seatX, cz, .50); seat(-l.seatX, cz, .50); B.mute = false; if (rows4) seat(0, zRear + .16, min(1.24, l.halfBelt * 2 - .34), true);
 
   // ---------- console, lever, handbrake ----------
   const ck = spec.cabin.shifter, ctop = z => { const f = zb - .02, a = lowT(0) - .165, b = max(l.hipY + .055, floor + .16); return lerp(b, a, smooth(ez + .30, f, z)); }, cw = classic ? .085 : .112, zc0 = zb + .05, zc1 = ez - .28;
-  B.loft('trim', rows(16, t => { const z = lerp(zc0, zc1, t), y = ctop(z) , w = cw * lerp(1.06, 1, t), q = fillet([[w + .018, floor - .01], [w + .012, lerp(floor, y, .5), .05], [w, y, .022], [-w, y, .022], [-w - .012, lerp(floor, y, .5), .05], [-w - .018, floor - .01]], 6); return q.map(([x, h]) => [x, h, z]); }), { col: 'trim', ao: (u, v) => .35 + .65 * smooth(.32, .02, abs(u - .5)) });
+  B.mute = flow; B.loft('trim', rows(16, t => { const z = lerp(zc0, zc1, t), y = ctop(z) , w = cw * lerp(1.06, 1, t), q = fillet([[w + .018, floor - .01], [w + .012, lerp(floor, y, .5), .05], [w, y, .022], [-w, y, .022], [-w - .012, lerp(floor, y, .5), .05], [-w - .018, floor - .01]], 6); return q.map(([x, h]) => [x, h, z]); }), { col: 'trim', ao: (u, v) => .35 + .65 * smooth(.32, .02, abs(u - .5)) });
   const top = (z, x = 0, out = .001) => { const s = (ctop(z + .02) - ctop(z - .02)) / .04; return frame([x, ctop(z) + out, z], 0, PI / 2 - Math.atan(s)); };
   const zl = ez + (ck === 'manual' ? .31 : .29), pmz = zl - .005; B.slab('metal', cw * 1.80, .262, .005, .022, .0016, { m: top(pmz, 0, .0035), col: 'satin', c: 6 }); B.slab(sport || lux || fam || classic ? 'deco' : 'gloss', cw * 1.80 - .006, .256, .004, .020, .0010, { m: top(pmz, 0, .0050), col: sport || lux || fam || classic ? 'decoTint' : 'black', c: 6 });
   const lm = top(zl, S * -.0, .0050), pivot = mul(lm, T(0, 0, -.05)); 
@@ -238,6 +243,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
     const m = frame([0, ctop(ez - .1) + .058, ez - .105], 0, PI / 2 - .03); if (!classic) { B.slab('pad', cw * 1.86, .29, .058, .032, .014, { m, col: 'dash', c: 7, dome: (x, y) => .008 * (1 - (x / .11) ** 2) }); const o = rrect(cw * 1.86 - .034, .256, .022, 7); B.stitch([...o, o[0]].map(p => xf(m, [p[0], p[1], .0008 + .008 * (1 - (p[0] / .11) ** 2)])), { n: [0, 1, 0], len: .0062, gap: .0038, w: .00085 }); } }
   if (ck === 'manual' || classic || util) { const a = [S * -.068, ctop(ez + .16) + .012, ez + .16], b = [S * -.070, ctop(ez + .16) + .062, ez - .02]; B.tube('skin', curve([b, [lerp(a[0], b[0], .5), lerp(a[1], b[1], .55), lerp(a[2], b[2], .5)], a].reverse(), 14), t => [.0118 + .002 * t, .0135 + .0025 * t], 14, { col: 'rim' }); const m = frame(a, 0, 0); B.lathe('metal', [[0, .0], [.0062, -.001], [.0075, -.006], [.0075, -.016]], 16, { m: mul(m, RX(PI + .3)), col: 'chrome' }); }
 
+  B.mute = false; if (flow) buildFlow({ B, S, ex, ey, ez, hb, belt, floor, zb, yb, zF, yF, clC, clW, clH, shW, zRear, spec, l, roofY });
   // ---------- what makes this cabin its own ----------
   const cx0 = spec.cabin, neon = cx0.spine || cx0.ambient;
   if (cx0.spine) { // an arch of light on a metal band: from the dash, back along the roof, down behind the seats and into the tunnel, dividing the cabin in two
@@ -245,7 +251,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
     B.tube('pad', P, t => [.013, .052 - .026 * t], 16, { col: tone, up: [1, 0, 0] }); B.tube('neon', P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dy = b[1] - a[1], dz = b[2] - a[2], n = Math.hypot(dy, dz) || 1; return [0, p[1] - dz / n * .0150, p[2] + dy / n * .0150]; }), () => [.0045, .0072], 8, { col: 'white', up: [1, 0, 0] });
     B.loft('pad', rows(14, t => { const y = lerp(ctop(ez - .3) - .02, ey - .27, t), z = ez - .40 - .05 * t; return fillet([[.052 - .02 * t, y, z + .05], [-.052 + .02 * t, y, z + .05], [-.052 + .02 * t, y, z - .12], [.052 - .02 * t, y, z - .12]].map(q => [q[0], q[2], .012]), 4).map(([x, zz]) => [x, y, zz]); }), { closed: true, col: tone });
   }
-  if (cx0.dials) { // a slim milled spar carrying round machined dials, instead of a screen
+  if (cx0.dials && !flow) { // a slim milled spar carrying round machined dials, instead of a screen
     const n = cx0.dials, A = [0, yb - .045, zb - .012], C = [0, ctop(ez + .40) + .010, ez + .40], path = curve([A, [0, lerp(A[1], C[1], .42), A[2] - .035], [0, lerp(A[1], C[1], .80), lerp(A[2], C[2], .55)], C], 30); B.tube('metal', path, t => [.009, .043 + .006 * t], 16, { col: 'satin', up: [1, 0, 0] }); B.tube('deco', path.map(p => [p[0], p[1] + .001, p[2] - .0035]), t => [.0085, .036 + .006 * t], 14, { col: 'decoTint', up: [1, 0, 0] });
     for (let i = 0; i < n; i++) { const t = lerp(.10, .84, n > 1 ? i / (n - 1) : .5), k = Math.round(t * (path.length - 1)), p = path[k], a = path[Math.max(0, k - 1)], b = path[Math.min(path.length - 1, k + 1)], ang = Math.atan2(-(b[2] - a[2]), -(b[1] - a[1])), m = frame([0, p[1] + sin(ang) * .010, p[2] - cos(ang) * .010], 0, ang); B.lathe('metal', [[.0265, 0], [.0265, .004], [.0245, .006], [.0235, .020], [.0225, .0215], [.0200, .0215]], 40, { m, col: 'chrome' }).lathe('gloss', [[.0200, .0205], [0, .0205]], 28, { m, col: 'black' }); B.tube('neon', rows(16, q => { const w = lerp(-2.2, 2.2, q); return xf(m, [sin(w) * .0165, cos(w) * .0165, .0212]); }), () => .0007, 4, { col: 'white' }); }
   }
@@ -285,7 +291,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
   hands.tint(colors); tris += hands.tris; let edge = [0, 0], leverGear = null, gearNow = null, gearWait = 0, handMode = custom.hands === 'skin' ? 'skin' : 'gloves';
   hands.mode(handMode); for (const p of [PART.hand, PART.arm, PART.upper]) for (const i of [0, 1]) parts[p + i].makeScale(0, 0, 0);
   const cab = {
-    root, eye, layout: l, tris, open, get draws() { return root.children.filter(o => o.visible).length; }, view: { pitch: -.055, fov: 68 }, wheel: { center: new THREE.Vector3(...wheelC), radius: wh.R + wh.tube, tilt }, screenMesh: out.screen, materials: [...meshes, ...hands.meshes].map(m => m.material),
+    root, eye, layout: l, tris, open, get draws() { return root.children.filter(o => o.visible).length; }, view: { pitch: -.055, fov: 68, drive: spec.style === 'super' ? -.155 : flow ? -.12 : -.075 }, wheel: { center: new THREE.Vector3(...wheelC), radius: wh.R + wh.tube, tilt }, screenMesh: out.screen, materials: [...meshes, ...hands.meshes].map(m => m.material),
     update(dt, state = {}) {
       Object.assign(s, base, state); badge.matrix.multiplyMatrices(Wm, badgeM.makeRotationZ(s.wheelAngle || 0)); badge.matrixWorldNeedsUpdate = true; const a = s.wheelAngle || 0, night = clamp(s.night ?? U.uNight.value, 0, 1);
       rz.makeRotationZ(a); parts[PART.wheel].multiplyMatrices(Wm, rz); const up = s.gearUp || s.shift > 0 ? 1 : 0, dn = s.gearDown || s.shift < 0 ? 1 : 0; for (const [p, k, x] of [[PART.padR, up, 1], [PART.padL, dn, -1]]) parts[p].multiplyMatrices(parts[PART.wheel], tm.makeRotationY(x * .07 * k));

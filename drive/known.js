@@ -80,6 +80,26 @@ export const count = T.length;
 export function find(text) { const t = String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '), y = +(t.match(/\b(19|20)\d\d\b/) || [])[0] || 2020; return T.find(r => r[0].test(t) && !r[5 + 1]?.(y)) || null; }
 // Lay the known shape over what the lookup measured, keeping what only the photo can tell.
 export function apply(text, sim) {
+  const o = shape(text, sim), k = o && inside(text); if (!k) return o; const own = o.cabin || {}, set = Object.fromEntries(Object.entries(own).filter(([, v]) => v !== '' && v != null));
+  // how the cabin is built is fixed for the model; its colours belong to the one that was scanned
+  return { ...o, cabin: { ...k, ...set, ...Object.fromEntries(FIXED.filter(q => q in k).map(q => [q, k[q]])) } };
+}
+const FIXED = ['shape', 'vents', 'console', 'cluster', 'gauges', 'screen', 'dials', 'wheel', 'spokes'];
+const IN = o => ({ style: 'sport', ...o });
+const CABINS = [
+  [/lambo.*(hurac|aventador|revuelto|temerario|sian|centenario)/, IN({ shape: 'flow', pods: 'dark', vents: 'hex', console: 'wide', gauges: 'digital', screen: true, wheel: 'flat', spokes: 3, shifter: 'paddles', dashTrim: 'carbon' })],
+  [/lambo.*urus/, IN({ shape: 'flow', pods: 'dark', vents: 'hex', console: 'wide', gauges: 'digital', screen: true, wheel: 'flat', spokes: 3, shifter: 'paddles', dashTrim: 'carbon', quilt: 1 })],
+  [/ferrari.*(458|488|f8|pista|speciale|812|f12)/, IN({ shape: 'flow', vents: 'round', console: 'slim', gauges: 'analog', cluster: 'triple', screen: false, dials: 0, wheel: 'flat', spokes: 3, shifter: 'paddles', dashTrim: 'carbon' })],
+  [/ferrari.*(296|sf90)/, IN({ shape: 'flow', console: 'slim', gauges: 'digital', screen: false, dials: 0, wheel: 'flat', spokes: 3, shifter: 'paddles', dashTrim: 'carbon' })],
+  [/ferrari.*(roma|purosangue|amalfi)/, IN({ shape: 'flow', vents: 'slot', console: 'slim', gauges: 'digital', screen: true, wheel: 'flat', spokes: 3, shifter: 'paddles' })],
+  [/mclaren.*(570|600|650|675|720|750|765|artura|p1)/, IN({ shape: 'flow', pods: 'dark', vents: 'slot', console: 'slim', gauges: 'digital', screen: true, wheel: 'flat', spokes: 3, shifter: 'paddles', dashTrim: 'carbon' })],
+  [/audi.*\br8\b/, IN({ shape: 'flow', pods: 'dark', vents: 'round', console: 'slim', gauges: 'digital', screen: false, dials: 3, wheel: 'flat', spokes: 3, shifter: 'paddles' })],
+  [/amg gt/, IN({ shape: 'flow', pods: 'dark', vents: 'round', console: 'wide', screen: true, wheel: 'flat', spokes: 3, shifter: 'paddles' })],
+  [/corvette.*(c8|202)/, IN({ shape: 'flow', vents: 'slot', console: 'slim', gauges: 'digital', screen: true, wheel: 'flat', spokes: 2, shifter: 'paddles' })],
+  [/porsche.*(992|911.*20(19|2\d))/, IN({ shape: 'box', vents: 'slot', gauges: 'analog', cluster: 'triple', screen: true, wheel: 'round', spokes: 3 })],
+];
+export const inside = text => { const t = String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '); return CABINS.find(r => r[0].test(t))?.[1] || null; };
+function shape(text, sim) {
   const low = String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '), tr = TRACED.find(t => t[0].test(low))?.[1]; if (tr) { const a = sim.look || {}; return { ...sim, style: tr.style, dims: { ...tr.dims }, profile: { ...tr.profile }, look: { ...tr.look, ...Object.fromEntries(['paint', 'rimColor', 'caliper', 'finish', 'mirror', 'roof', 'rim'].filter(k => a[k]).map(k => [k, a[k]])), spoiler: a.spoiler === 'wing' && !tr.look.details.some(d => d.t === 'wing') ? 'wing' : tr.look.spoiler }, ...(tr.cabin ? { cabin: { ...(sim.cabin || {}), ...tr.cabin, side: sim.cabin?.side || tr.cabin.side } } : {}), known: 1 }; }
   const r = find(text); if (!r) return null; const pc = PIECES.find(t => t[0].test(low))?.[1], [, style, d, p, look0, ft] = r, look = pc ? { ...look0, details: pc } : look0, a = sim.look || {}, o = { ...sim }, exact = EXACT.test(String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '));
   if (a.doors === 4 && style === 'coupe' && sim.style === 'sedan') return null; // a saloon version of a coupe entry

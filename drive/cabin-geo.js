@@ -51,7 +51,7 @@ export class Builder {
   constructor(colors) { this.slots = {}; this.colors = colors; this.part = 0; this.tris = 0; this.lin = []; }
   slot(n) { return this.slots[n] ??= { p: [], n: [], u: [], c: [], a: [], k: [], i: [], tags: [] }; }
   // P: flat list of [x,y,z]; I: triangle indices; UV: list of [u,v]
-  mesh(name, P, I, UV, o = {}) {
+  mesh(name, P, I, UV, o = {}) { if (this.mute) return this;
     const S = this.slot(name), base = S.p.length / 3, nv = P.length, N = new Float32Array(nv * 3), Q = o.m ? P.map(p => xf(o.m, p)) : P;
     for (let t = 0; t < I.length; t += 3) {
       const a = Q[I[t]], b = Q[I[t + 1]], c = Q[I[t + 2]], ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
@@ -136,7 +136,7 @@ export class Builder {
     return P.length ? this.mesh(name, P, I, UV, { col: 'stitch', ...o, n: 0 }) : this;
   }
   // Flat decal from the icon atlas on a local frame.
-  icon(cell, w, h, o = {}) {
+  icon(cell, w, h, o = {}) { if (this.mute) return this;
     const [u0, v0, u1, v1] = cell, n = o.n || 1, P = [], I = [], UV = [];
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = (i / n - .5) * w, y = (j / n - .5) * h; P.push([x, y, (o.z || .0006) + (o.dome ? o.dome(x, y) : 0)]); UV.push([lerp(u0, u1, i / n), lerp(v0, v1, j / n)]); }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i; I.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); }

@@ -136,7 +136,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
       root.updateWorldMatrix(true, false); cabin.root.updateWorldMatrix(true, false); cam.position.copy(v0).applyMatrix4(cabin.root.matrixWorld);
       const n = settings.headLook && inside ? clamp(s.steerAngle * 1.1 + s.yawRate * .22, -.5, .5) * clamp(sp / 6, 0, 1) : 0; headYaw = damp(headYaw, n, 4, dt);
       eu.set(-.075 + (inside ? 0 : .02), Math.PI + headYaw, 0); qt.setFromEuler(eu); cam.quaternion.copy(root.quaternion).multiply(qt);
-      eu.setFromQuaternion(cam.quaternion); eu.z *= world.open ? .7 : .35; eu.x = lerp(eu.x, -.075 - (s.slope || 0), .5); cam.quaternion.setFromEuler(eu);
+      eu.setFromQuaternion(cam.quaternion); eu.z *= world.open ? .7 : .35; eu.x = lerp(eu.x, (cabin.view.drive ?? -.075) - (s.slope || 0), .5); cam.quaternion.setFromEuler(eu);
     } else {
       const far = state.camera === 'far', d = spec.dims.length * (far ? 1.55 : 1.08) + 1.5 + clamp(sp / 80, 0, 1) * .9, h = spec.dims.height * (far ? 1.5 : 1.02) + .45, travel = sp > 3 && s.speed > 0 ? Math.atan2(s.vx, s.vz) : s.yaw;
       let dy = Math.atan2(Math.sin(lerpA(s.yaw, travel, .55) - camYaw), Math.cos(lerpA(s.yaw, travel, .55) - camYaw)); if (snap || first) { camYaw = s.yaw; dy = 0; } camYaw += dy * (1 - Math.exp(-dt * 6.5));
