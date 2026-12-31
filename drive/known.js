@@ -100,6 +100,7 @@ const CABINS = [
 ];
 export const inside = text => { const t = String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '); return CABINS.find(r => r[0].test(t))?.[1] || null; };
 function shape(text, sim) {
+  if (sim?.style === 'openwheel') return null; // racing single-seaters share names with road cars but nothing else
   const low = String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '), tr = TRACED.find(t => t[0].test(low))?.[1]; if (tr) { const a = sim.look || {}; return { ...sim, style: tr.style, dims: { ...tr.dims }, profile: { ...tr.profile }, look: { ...tr.look, ...Object.fromEntries(['paint', 'rimColor', 'caliper', 'finish', 'mirror', 'roof', 'rim'].filter(k => a[k]).map(k => [k, a[k]])), spoiler: a.spoiler === 'wing' && !tr.look.details.some(d => d.t === 'wing') ? 'wing' : tr.look.spoiler }, ...(tr.cabin ? { cabin: { ...(sim.cabin || {}), ...tr.cabin, side: sim.cabin?.side || tr.cabin.side } } : {}), known: 1 }; }
   const r = find(text); if (!r) return null; const pc = PIECES.find(t => t[0].test(low))?.[1], [, style, d, p, look0, ft] = r, look = pc ? { ...look0, details: pc } : look0, a = sim.look || {}, o = { ...sim }, exact = EXACT.test(String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, ' '));
   if (a.doors === 4 && style === 'coupe' && sim.style === 'sedan') return null; // a saloon version of a coupe entry

@@ -6,6 +6,7 @@ import { createShape, archetype, plainShape } from './body-shape.js';
 import { buildHalf, bakeLines, bakeNormals } from './body-parts.js';
 import { Stream } from './body-build.js';
 import { CH, paintMaterial, setPaint, trimMaterial, glassMaterial, tyreMaterial, blurMaterial, shadowMaterial, glowMaterial, flameMaterial, plateTexture } from './body-mats.js';
+import { createFormula } from './body-f1.js';
 import { tyreGeometry, rimGeometry, caliperGeometry, blurGeometry } from './body-wheels.js';
 
 const DETAIL = { low: { loops: 104, around: 44, detail: 1 }, medium: { loops: 124, around: 52, detail: 1 }, high: { loops: 150, around: 66, detail: 2 }, ultra: { loops: 176, around: 76, detail: 2 } };
@@ -13,6 +14,7 @@ const vec = a => new THREE.Vector3(...a);
 
 // Any car must build: try its own profile, then the body type's ordinary one at the same real size.
 export async function createBody(rawSpec, custom, opts) {
+  if (rawSpec?.style === 'openwheel') try { return await createFormula(rawSpec, custom, opts); } catch (e) { console.warn('single-seater rejected', e); }
   const s = archetype(cleanSpec(rawSpec));
   try { return await buildBody(s, custom, opts); } catch (e) { console.warn('profile rejected, using the plain one', e?.message); }
   try { return await buildBody(plainShape(s), custom, opts); } catch (e) { console.warn('plain profile rejected', e?.message); const t = plainShape(s); t.dims.length = Math.min(t.dims.length, 5.4); t.dims.wheelbase = Math.min(t.dims.wheelbase, 3.2); t.dims.frontOverhang = Math.min(t.dims.frontOverhang, .95); t.dims.tyre = Math.min(t.dims.tyre, .8); return buildBody(t, custom, opts); }

@@ -7,6 +7,7 @@ import { Builder, lift, lin, mixc, fillet, curve, rrect, frame, xf, T, mul, rows
 import { pbr, iconAtlas, cell, cabMat, makeUniforms, keepAlpha } from './cabin-tex.js';
 import { buildWheel, wheelBadge, buildColumn, buildDriver, PART } from './cabin-wheel.js';
 import { buildFlow } from './cabin-flow.js';
+import { buildF1Wheel } from './cabin-f1.js';
 import { createHands } from './cabin-hands.js';
 import { analogPlan, analogCluster, digitalCluster, centreScreen, angle, scales } from './cabin-gauges.js';
 import { createGlass, createMirror, sheet } from './cabin-glass.js';
@@ -27,15 +28,16 @@ function palette(spec, custom, st) {
 }
 
 export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
+  if (spec.style === 'openwheel') spec = { ...spec, cabin: { ...spec.cabin, gauges: 'digital', screen: false, shifter: 'paddles', wheel: 'flat', style: 'sport', shape: 'box' } };
   const l = layout(spec), S = l.side, st = { ...(STYLES[spec.cabin.style] || STYLES.family), ...(spec.cabin.accent ? { accent: spec.cabin.accent } : {}), ...(spec.cabin.ambient || spec.cabin.amb ? { amb: spec.cabin.ambient || spec.cabin.amb } : {}), ...({ carbon: { deco: 'carbon', decoTint: [1, 1, 1] }, wood: { deco: 'wood', decoTint: [.95, .9, .86] }, brushed: { deco: 'brushed', decoTint: [.5, .52, .55] }, gloss: { deco: 'gloss', decoTint: [.05, .05, .055] } }[spec.cabin.dashTrim] || {}) }, style = spec.cabin.style, sport = style === 'sport', lux = style === 'luxury', util = style === 'utility', classic = style === 'classic', fam = style === 'family', ev = spec.engine.type === 'ev', digital = spec.cabin.gauges === 'digital', aniso = quality === 'low' ? 2 : quality === 'medium' ? 4 : 8;
-  let colors = palette(spec, custom, st); if (spec.cabin.stitch) colors.stitch = lin(spec.cabin.stitch); for (const q of ['contrast', 'insert', 'grips']) if (spec.cabin[q]) colors[q] = lin(spec.cabin[q]); if (colors.contrast) colors.pad = colors.contrast; const tone = colors.contrast ? 'contrast' : 'dash'; const B = new Builder(colors), root = new THREE.Group(); root.name = 'cabin'; B.plain = quality === 'low';
+  let colors = palette(spec, custom, st); if (spec.cabin.stitch) colors.stitch = lin(spec.cabin.stitch); for (const q of ['contrast', 'insert', 'grips']) if (spec.cabin[q]) colors[q] = lin(spec.cabin[q]); if (colors.contrast) colors.pad = colors.contrast; const tone = colors.contrast ? 'contrast' : 'dash'; const B = new Builder(colors), root = new THREE.Group(); root.name = 'cabin'; B.plain = quality === 'low'; const f1 = B.hush = spec.style === 'openwheel'; // a single-seater keeps none of the road car's interior
   const eye = new THREE.Vector3(l.eye.x, l.eye.y, l.eye.z), ex = eye.x, ey = eye.y, ez = eye.z, G = sheet(l), hb = l.halfBelt - .05, hr = l.halfRoof, belt = l.beltY, floor = l.floorY;
   const smax = (a, b, k) => { const h = clamp(.5 + .5 * (a - b) / k, 0, 1); return lerp(b, a, h) + k * h * (1 - h); };
 
   // ---------- key stations ----------
-  const DW = l.halfBelt - .095, zb = ez + min(.67, l.cowl.z - ez - .19), yb = max(min(ey - .185, l.cowl.y - .006), ey - .262), pan = digital && lux, floating = digital && !sport, clW = digital ? pan ? .30 : sport ? .30 : .275 : analogPlan(spec).w, clH = digital ? pan ? .118 : sport ? .128 : .112 : .134;
+  const DW = l.halfBelt - .095, zb = ez + min(.67, l.cowl.z - ez - .19), yb = max(min(ey - .185, l.cowl.y - .006), ey - .262), pan = digital && lux, floating = digital && !sport, clW = f1 ? .128 : digital ? pan ? .30 : sport ? .30 : .275 : analogPlan(spec).w, clH = f1 ? .070 : digital ? pan ? .118 : sport ? .128 : .112 : .134;
   const zF = x => l.cowl.z - .012 - (.16 + .15 * (l.bubble || 0)) * (x / G.W0) ** 2 - .03 * (l.bubble || 0), yF = l.cowl.y - .03, shW = clW / 2 + (floating ? .012 : .034), rec = x => pan ? 0 : 1 - smooth(shW - .05, shW - .006, abs(x - ex)), clC = pan ? [ex, ey - .247, zb - .012] : [ex, ey - .287, zb + .095], mC = frame(clC, 0, .30);
-  const wheelC = [ex, ey - .296, ez + .50], tilt = .36, Wm = frame(wheelC, 0, tilt);
+  const wheelC = f1 ? [ex, l.wheel.y, l.wheel.z] : [ex, ey - .296, ez + .50], tilt = f1 ? l.wheel.tilt : .36, Wm = frame(wheelC, 0, tilt);
   // brow line: gently wrapped towards the driver, with the passenger side pulled back
   const brow = x => { const q = x * S, e = abs(x) / DW; return zb + (sport ? .05 : lux ? .02 : .03) * smooth(.05, .5, -q) * (1 - smooth(.6, 1, e) * .8) - (lux ? .05 : .025) * smooth(.62, 1.02, e) + rec(x) * .10; };
   const browY = x => yb + (sport ? .012 : .006) * Math.exp(-((x / .22) ** 2)) - (classic ? 0 : .014) * smooth(.55, 1, abs(x) / DW);
@@ -138,7 +140,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
   // ---------- wheel, column, hands ----------
   const badgeM = new THREE.Matrix4();
   B.mute = false;
-  const wh = buildWheel(B, spec, st), badge = wheelBadge(spec, custom, wh.badge); badge.matrixAutoUpdate = false; root.add(badge); buildColumn(B, Wm, spec); buildDriver(B, ex, ey, ez, l.hipY, min(ez + .72, l.frontAxle - l.wheelR * .55 - .08), floor);
+  const wh = buildWheel(B, spec, st), badge = wheelBadge(spec, custom, wh.badge); badge.matrixAutoUpdate = false; if (f1) { badge.visible = false; B.hush = false; buildF1Wheel(B, spec, wh, clW, clH); B.hush = true; } root.add(badge); buildColumn(B, Wm, spec); buildDriver(B, ex, ey, ez, l.hipY, min(ez + .72, l.frontAxle - l.wheelR * .55 - .08), floor);
 
   // ---------- doors ----------
   const zD = brow(DW) + .06, zR = ez - .30, doorSec = (z, rear) => { // [inset from hb, y]
@@ -283,7 +285,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
   };
   const sphere = new THREE.Sphere(new THREE.Vector3(0, (floor + l.roofPeak.y) / 2, ez - .1), 1.75); let tris = 0; const out = {};
   for (const name in B.slots) { const g = B.build(name, name === 'cluster' || name === 'screen' ? null : bake); g.boundingSphere = sphere; const m = cabMat(uni, mats[name](), name === 'icons' ? 'icon' : ''); if (name === 'icons') keepAlpha(m); const o = new THREE.Mesh(g, m); o.name = 'cabin-' + name; o.receiveShadow = quality !== 'low'; o.renderOrder = name === 'icons' ? 2 : 0; o.onBeforeRender = () => { uni.uCabInv.value.copy(root.matrixWorld).invert(); }; root.add(o); meshes.push(o); out[name] = o; tris += g.index.count / 3; delete B.slots[name]; }
-  const glass = createGlass(l, S, uni, { dashColor: colors.dash, dashY: yb, dashFront: l.cowl.z - .012, dashRear: zb, dashHalf: DW, band: sport ? 0 : 1 }); glass.wet.onBeforeRender = glass.dry.onBeforeRender = meshes[0].onBeforeRender; root.add(mirror.mesh, glass.dry, glass.wet); mirror.mesh.renderOrder = 1;
+  const glass = createGlass(l, S, uni, { dashColor: colors.dash, dashY: yb, dashFront: l.cowl.z - .012, dashRear: zb, dashHalf: DW, band: sport ? 0 : 1 }); glass.wet.onBeforeRender = glass.dry.onBeforeRender = meshes[0].onBeforeRender; root.add(mirror.mesh, glass.dry, glass.wet); mirror.mesh.renderOrder = 1; if (f1) mirror.mesh.visible = glass.dry.visible = glass.wet.visible = false;
 
   // ---------- running ----------
   const knobL = new THREE.Vector3(0, 0, ck === 'manual' ? .05 + (classic ? .165 : .118) + .024 : .150), driverSide = S > 0 ? 1 : 0, hands = createHands({ root, uni, Wm, wh, eye, quality, aniso, colors, maxOut: l.halfBelt - .10 - abs(ex), lever: ck === 'paddles' ? null : { side: driverSide, knob: o => o.copy(knobL).applyMatrix4(parts[PART.lever]) } }), rz = new THREE.Matrix4(), tm = new THREE.Matrix4(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), vd = new THREE.Vector3(), invRoot = new THREE.Matrix4(), lit3 = uni.uLampP.value, litC = uni.uLampC.value, amb = lin(st.amb), N = PART.needle; let boot = 0, cT = 9, sT = 9, first = true, showHands = true, inside = true; const ne = [0, 0, 0, 0], lev = [0, 0], base = { units: 'kmh', gear: 'N', rpm: 0, speed: 0, time: 0, odo: 0, throttle: 0, brake: 0, clutch: 0, nitro: 0, indicator: 0, head: 0, night: 0, rain: 0, wheelAngle: 0 }, s = {}, rate = quality === 'low' ? .1 : quality === 'medium' ? .066 : .05;
@@ -291,7 +293,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
   hands.tint(colors); tris += hands.tris; let edge = [0, 0], leverGear = null, gearNow = null, gearWait = 0, handMode = custom.hands === 'skin' ? 'skin' : 'gloves';
   hands.mode(handMode); for (const p of [PART.hand, PART.arm, PART.upper]) for (const i of [0, 1]) parts[p + i].makeScale(0, 0, 0);
   const cab = {
-    root, eye, layout: l, tris, open, get draws() { return root.children.filter(o => o.visible).length; }, view: { pitch: -.055, fov: 68, drive: spec.style === 'super' ? -.155 : flow ? -.12 : -.075 }, wheel: { center: new THREE.Vector3(...wheelC), radius: wh.R + wh.tube, tilt }, screenMesh: out.screen, materials: [...meshes, ...hands.meshes].map(m => m.material),
+    root, eye, layout: l, tris, open, get draws() { return root.children.filter(o => o.visible).length; }, view: { pitch: -.055, fov: 68, drive: f1 ? -.115 : spec.style === 'super' ? -.155 : flow ? -.12 : -.075 }, wheel: { center: new THREE.Vector3(...wheelC), radius: wh.R + wh.tube, tilt }, screenMesh: out.screen, materials: [...meshes, ...hands.meshes].map(m => m.material),
     update(dt, state = {}) {
       Object.assign(s, base, state); badge.matrix.multiplyMatrices(Wm, badgeM.makeRotationZ(s.wheelAngle || 0)); badge.matrixWorldNeedsUpdate = true; const a = s.wheelAngle || 0, night = clamp(s.night ?? U.uNight.value, 0, 1);
       rz.makeRotationZ(a); parts[PART.wheel].multiplyMatrices(Wm, rz); const up = s.gearUp || s.shift > 0 ? 1 : 0, dn = s.gearDown || s.shift < 0 ? 1 : 0; for (const [p, k, x] of [[PART.padR, up, 1], [PART.padL, dn, -1]]) parts[p].multiplyMatrices(parts[PART.wheel], tm.makeRotationY(x * .07 * k));
@@ -315,7 +317,7 @@ export function createCabin(spec, custom = {}, { quality = 'high' } = {}) {
     get mirrorTexture() { return mirror.texture; }, wiper: 0, glass,
     setMirrorRate(n) { mirror.every = n; }, setHands(v) { showHands = !!v; handMode = v === true ? handMode : v || handMode; hands.mode(v ? handMode : false); v ? parts[PART.body].identity() : parts[PART.body].makeScale(0, 0, 0); }, hands,
     setCustom(c) { custom = { ...custom, ...c }; Object.assign(colors, palette(spec, custom, st)); for (const m of meshes) recolor(m.geometry, colors); hands.tint(colors); },
-    setVisible(v) { root.visible = v; }, setCockpit(v) { inside = v; this.setHands(v); glass.dry.material.visible = glass.wet.material.visible = mirror.mesh.visible = v; },
+    setVisible(v) { root.visible = v; }, setCockpit(v) { inside = v; this.setHands(v); glass.dry.material.visible = glass.wet.material.visible = mirror.mesh.visible = v && !f1; if (f1) root.visible = v; },
     dispose() { cluster.dispose(); scr?.dispose(); mirror.dispose(); glass.dispose(); hands.dispose(); disposeTree(root); root.removeFromParent(); },
   };
   return cab;
