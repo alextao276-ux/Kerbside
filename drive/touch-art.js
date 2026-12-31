@@ -105,7 +105,7 @@ export function f1WheelArt(accentHex) {
   // its screen is live: gear, speed and what is left of the boost
   art.live = (g, z, ang, s, units) => {
     const T = (t, x, y, px, c) => { g.font = `700 ${px * z / Z}px ${F}`; g.fillStyle = c; g.fillText(t, x * z / 2, y * z / 2); }; g.save(); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.setTransform(cos(ang), sin(ang), -sin(ang), cos(ang), z / 2, z / 2); g.textAlign = 'center'; g.textBaseline = 'middle';
-    T(s.gear === 'R' || s.gear < 0 ? 'R' : s.gear === 0 ? 'N' : String(s.gear), 0, -.16, 96, '#fff'); T(String(Math.round(abs(s.speed) * (units === 'mph' ? 2.23694 : 3.6))), -.225, -.19, 44, '#ffd23d'); T(units === 'mph' ? 'MPH' : 'KM/H', -.225, -.06, 20, '#9fb4c8'); T(Math.round(clamp(s.nitro ?? 1, 0, 1) * 100) + '%', .225, -.19, 36, '#4be08a'); T('BOOST', .225, -.06, 20, '#9fb4c8'); g.restore();
+    T(s.gear === 'R' || s.gear < 0 ? 'R' : s.gear === 0 ? 'N' : String(s.gear), 0, -.16, 96, '#fff'); T(String(Math.round(abs(s.speed) * (units === 'mph' ? 2.23694 : 3.6))), -.235, -.19, 40, '#ffd23d'); T(units === 'mph' ? 'MPH' : 'KM/H', -.225, -.06, 20, '#9fb4c8'); T(Math.round(clamp(s.nitro ?? 1, 0, 1) * 100) + '%', .235, -.19, 29, '#4be08a'); T('BOOST', .225, -.06, 20, '#9fb4c8'); g.restore();
   };
   return art;
 }

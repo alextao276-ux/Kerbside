@@ -109,11 +109,11 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     if (state.engine === 'crank' || state.engine === 'on') return;
     if (n === 'click') audio?.click(); else if (n === 'off') { state.engine = 'off'; audio?.click(.8); }
     else if (n === 'acc') { if (state.engine === 'off') { state.engine = 'acc'; audio?.click(); audio?.prime(); } }
-    else if (n === 'start') { state.engine = 'crank'; state.engT = -(audio?.ignite() ?? .7); }
+    else if (n === 'start') { state.engine = 'crank'; state.engT = -Math.max(.3, audio?.ignite() ?? .7); }
   }
   function starting(dt) {
-    if (state.engT > 4) return; const s = phys.s, was = state.engT; state.engT += dt; if (state.engine === 'crank') state.shake = Math.max(state.shake, .16);
-    if (was < 0 && state.engT >= 0) { state.engine = 'on'; state.shake = Math.max(state.shake, spec.engine.type === 'ev' ? 0 : .5); }
+    if (state.engT > 4) return; state.engT += dt; if (state.engine === 'crank') state.shake = Math.max(state.shake, .16);
+    if (state.engine === 'crank' && state.engT >= 0) { state.engine = 'on'; state.shake = Math.max(state.shake, spec.engine.type === 'ev' ? 0 : .5); }
     if (state.startCam && state.engT > 1.7) { const c = state.startCam; state.startCam = null; setCam(c); }
   }
   function action(n, arg) {
