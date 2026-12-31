@@ -137,7 +137,7 @@ float sn=uSnow*smoothstep(.7,.95,vON.y)*.7*step(vPat.x,.5)*step(vMat.w,.001); di
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=vMat.y*(1.-kbHole);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(kbH!=0.) normal=kbBump(-vViewPosition,normal,vec2(dFdx(kbH),dFdy(kbH)));')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-{ float hl=step(.5,vMat.z)*step(vMat.z,2.5), tl=step(2.5,vMat.z)*step(vMat.z,4.5); totalEmissiveRadiance += mix(diffuseColor.rgb, uLampC*max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)), hl)*vEm*(1.-hl*uSmoke.x*.55)*(1.-tl*uSmoke.y*.6); }
+{ float hl=step(.5,vMat.z)*step(vMat.z,2.5), tl=step(2.5,vMat.z)*step(vMat.z,4.5); totalEmissiveRadiance += mix(diffuseColor.rgb, uLampC*max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)), hl*step(min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)),max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)))*(1.-step(.6,1.-min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b))/max(.001,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))))))*vEm*(1.-hl*uSmoke.x*.55)*(1.-tl*uSmoke.y*.6); }
 if(vMat.z>2.5&&vMat.z<4.5){ vec3 sd=normalize((viewMatrix*vec4(uSunDir,0.)).xyz); float bk=pow(saturate(dot(normalize(vViewPosition),-sd)*.5+.5),3.)+.35*saturate(dot(normal,sd)*.6+.4); totalEmissiveRadiance += diffuseColor.rgb*diffuseColor.r*uSunColor*bk*.10; }`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nif(vPat.x<5.5||vPat.x>6.5){ reflectedLight.indirectDiffuse*=vPat.y; reflectedLight.indirectSpecular*=vPat.y*(1.-kbHole); reflectedLight.directDiffuse*=mix(vPat.y,1.,.5); reflectedLight.directSpecular*=mix(vPat.y,1.,.4)*(1.-kbHole); }');
   });

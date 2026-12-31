@@ -7,7 +7,7 @@ import { basis, rulers } from './survey.js';
 export async function snap(spec, testOnly = false, match = null) {
   const s = cleanSpec(spec), body = await createBody(s, defaultCustom(s), { quality: match ? 'high' : 'medium' });
   if (testOnly) { body.dispose(); return true; }
-  const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }), W = 700, H = 460; r.setPixelRatio(1); r.setSize(W, H); r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = .75;
+  const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }), W = 700, H = 460; r.setPixelRatio(1); r.setSize(W, H); r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
   try {
     const es = new T.Scene(); es.background = new T.Color(.10, .11, .12); const add = (x, y, z, w, h, rx, ry, i) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(i, i, i), side: T.DoubleSide })); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); es.add(m); };
     for (const x of [-5, -1.7, 1.7, 5]) add(x, 5, 0, .7, 14, Math.PI / 2, 0, 7); add(9, 2.5, 2, 9, 4, 0, -Math.PI / 2, 1.3); add(0, 2.4, 10, 9, 3.4, 0, Math.PI, 1.1);
