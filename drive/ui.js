@@ -6,6 +6,8 @@ import { clamp, damp, smooth } from './shared.js';
 import { WEATHERS, MAPS, CAMERAS, defaultSettings } from './settings.js';
 import { defaultCustom } from './specs.js';
 import { MAPS_DEF } from './world-track.js';
+import { rgb, canvasOf, noise, rbox, smin, relief, put, enc, lin, drawWheel, f1WheelArt } from './touch-art.js';
+import { createIgnition } from './ignition.js';
 
 const FONT = '"Barlow Condensed","Arial Narrow",sans-serif', PI = Math.PI, css = new URL('ui.css', import.meta.url).href;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -50,29 +52,12 @@ const stripe = s => svg('0 0 40 40', TOP + STRIPES[s] + GLASS);
 
 // ---------- colour ----------
 const hsv2hex = (h, s, v) => { const f = n => { const k = (n + h * 6) % 6; return Math.round(255 * (v - v * s * clamp(Math.min(k, 4 - k), 0, 1))).toString(16).padStart(2, '0'); }; return '#' + f(5) + f(3) + f(1); };
-const rgb = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16));
 const hex2hsv = x => { const [r, g, b] = rgb(x).map(v => v / 255), v = Math.max(r, g, b), c = v - Math.min(r, g, b), h = !c ? 0 : v === r ? ((g - b) / c + 6) % 6 : v === g ? (b - r) / c + 2 : (r - g) / c + 4; return [h / 6, v ? c / v : 0, v]; };
 const PAINTS = [['Racing red', '#b8111f'], ['Burnt orange', '#d4561a'], ['Signal yellow', '#f0b90b'], ['Lime', '#8fbf1f'], ['Racing green', '#123f2b'], ['Teal', '#0c7c80'], ['Sky blue', '#5fa8d8'], ['Racing blue', '#1553a8'], ['Midnight blue', '#141f45'], ['Purple', '#4d2470'], ['Pearl white', '#eceef0'], ['Silver', '#b4b9be'], ['Gunmetal', '#4b5157'], ['Black', '#0d0e10'], ['Sand', '#b9a582'], ['Bronze', '#6d4c33']];
 const METALS = [['Silver', '#b9bdc2'], ['Gunmetal', '#4a4e54'], ['Black', '#131416'], ['White', '#eceef0'], ['Bronze', '#8a6238'], ['Gold', '#c79a3b'], ['Red', '#b8111f']], HIDES = [['Black', '#1c1c1e'], ['Charcoal', '#3a3c40'], ['Light grey', '#a9abae'], ['Cream', '#e2dccd'], ['Tan', '#a4642f'], ['Dark brown', '#4a2d1e'], ['Red', '#8c1a20'], ['Navy', '#1b2a4a']];
 const ACCENTS = [['Red', '#c4161f'], ['Yellow', '#f0b90b'], ['Blue', '#1c6fd0'], ['Green', '#1e9a4a'], ['Orange', '#e2661a'], ['Silver', '#b9bdc2'], ['Black', '#17181a']], LIGHTS = [['Blue', '#3aa0ff'], ['Cyan', '#19e0ff'], ['Violet', '#9a4dff'], ['Pink', '#ff3fa4'], ['Red', '#ff2a2a'], ['Orange', '#ff8a1f'], ['Green', '#35ff6e'], ['White', '#f2f6ff']];
 
-// ---------- the wheel and pedals: height fields shaded per pixel, drawn once ----------
-const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-const hash = (x, y) => { let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263); n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
-const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = smooth(0, 1, x - i), g = smooth(0, 1, y - j); return (hash(i, j) * (1 - f) + hash(i + 1, j) * f) * (1 - g) + (hash(i, j + 1) * (1 - f) + hash(i + 1, j + 1) * f) * g; };
-const rbox = (x, y, w, h, r) => { const a = Math.abs(x) - w + r, b = Math.abs(y) - h + r; return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - r; };
-const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
-// fn(x, y, o) fills o: cover 0..1, h height, r g b albedo 0..1, gloss 0..1, metal 0..1, ao 0..1
-function relief(w, h, sx, sy, fn) {
-  const n = w * h, H = new Float32Array(n), M = new Float32Array(n * 7), o = {};
-  for (let j = 0, i = 0; j < h; j++) for (let k = 0; k < w; k++, i++) { o.cover = o.h = o.metal = 0; o.ao = 1; o.gloss = .3; o.r = o.g = o.b = .05; fn((k + .5) / w * 2 * sx - sx, (j + .5) / h * 2 * sy - sy, o); H[i] = o.h; const m = i * 7; M[m] = o.cover; M[m + 1] = o.r; M[m + 2] = o.g; M[m + 3] = o.b; M[m + 4] = o.gloss; M[m + 5] = o.metal; M[m + 6] = o.ao; }
-  const px = w / (2 * sx) / 2, N = (i, j, k, out) => { const l = k ? i - 1 : i, r = k < w - 1 ? i + 1 : i, u = j ? i - w : i, d = j < h - 1 ? i + w : i, c = q => M[q * 7] > .02 ? H[q] : H[i]; let x = (c(l) - c(r)) * px, y = (c(u) - c(d)) * px; const q = 1 / Math.sqrt(x * x + y * y + 1); out[0] = x * q; out[1] = y * q; out[2] = q; };
-  return { M, N };
-}
-const put = (w, h, f) => { const c = canvasOf(w, h), g = c.getContext('2d'), im = g.createImageData(w, h), nrm = [0, 0, 1], out = [0, 0, 0, 0]; for (let j = 0, i = 0; j < h; j++) for (let k = 0; k < w; k++, i++) { f(i, j, k, nrm, out); const p = i * 4; im.data[p] = out[0]; im.data[p + 1] = out[1]; im.data[p + 2] = out[2]; im.data[p + 3] = out[3]; } g.putImageData(im, 0, 0); return c; };
-const enc = v => 255 * Math.pow(clamp(v, 0, 1), 1 / 2.2);
-const lin = x => rgb(x).map(v => Math.pow(v / 255, 2.2));
-
+// ---------- the wheel and pedals ----------
 function wheelArt(cab, accentHex) {
   const Z = 560, flat = cab.wheel === 'flat', retro = cab.wheel === 'retro', sport = cab.style === 'sport' || flat, acc = lin(sport ? accentHex : '#8f9398'), RC = retro ? .93 : .922, T = retro ? .045 : .062;
   const dist = (x, y) => { const c = Math.hypot(x, y) - RC; if (!flat) return c; const b = y - RC * .80; const k = .22, h = Math.max(k - Math.abs(c - b), 0) / k; return Math.max(c, b) + h * h * k * .25; };
@@ -109,12 +94,6 @@ function wheelArt(cab, accentHex) {
   const Q = 280, spec = put(Q, Q, (i, j, k, n, out) => { const x = (k + .5) / Q * 2 - 1, y = (j + .5) / Q * 2 - 1, r = Math.hypot(x, y), u = clamp((r - RC) / T, -1, 1), z = Math.sqrt(1 - u * u), nx = x / r * u, ny = y / r * u, h = Math.max(0, nx * -.30 + ny * -.50 + z * .81), e = Math.max(0, nx * .42 + ny * .3 + z * .86); out[0] = 255; out[1] = 250; out[2] = 244; out[3] = Math.abs(r - RC) < T ? 255 * clamp(Math.pow(h, retro ? 90 : 34) * (retro ? .8 : .4) * (.35 + .65 * smooth(.35, -.6, y + x * .4)) + (flat ? 0 : Math.pow(e, 40) * .07), 0, 1) : 0; });
   return { base, xp: side(0, 1), xn: side(0, -1), yp: side(1, 1), yn: side(1, -1), spec };
 }
-function drawWheel(cv, art, ang) {
-  const g = cv.getContext('2d'), z = cv.width, c = Math.cos(ang), s = Math.sin(ang), lx = c * -.45 + s * -.8, ly = -s * -.45 + c * -.8;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, z, z); g.imageSmoothingQuality = 'high'; g.setTransform(c, s, -s, c, z / 2, z / 2); const D = i => g.drawImage(i, -z / 2, -z / 2, z, z);
-  D(art.base); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = Math.min(1, Math.abs(lx)); D(lx > 0 ? art.xp : art.xn); g.globalAlpha = Math.min(1, Math.abs(ly)); D(ly > 0 ? art.yp : art.yn);
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.drawImage(art.spec, 0, 0, z, z);
-}
 // Brushed alloy plate with moulded rubber bars. gas: tall, hinged at the floor. brake: wide, hanging from an arm.
 function pedalArt(gas) {
   const w = gas ? 200 : 264, h = gas ? 480 : 372, sx = 1, sy = h / w, top = gas ? -sy + .05 : -sy + .42, bot = sy - (gas ? .16 : .05), cy = (top + bot) / 2, hh = (bot - top) / 2, n = gas ? 8 : 4;
@@ -145,7 +124,7 @@ const clock = h => { let m = Math.floor(h * 60 + .01) % 1440; const H = Math.flo
 const lapT = (t, d = 1) => t > 0 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(d).padStart(d ? 3 + d : 2, '0')}` : '0:00.0';
 const NO_TILT = 'Phone turning needs Safari or Chrome. Using the wheel for now.';
 
-export function createUI(host, { spec, settings, custom, track, canvas, onSettings, onCustom, onAction } = {}) {
+export function createUI(host, { spec, settings, custom, track, canvas, starter = '', onSettings, onCustom, onAction } = {}) {
   settings ??= {}; for (const k in defaultSettings) settings[k] ??= defaultSettings[k];       // same object main.js holds, so both always agree
   const factory = defaultCustom(spec); custom ??= {}; for (const k in factory) custom[k] ??= factory[k];
   const dead = new AbortController(), on = (o, e, f, opt) => o.addEventListener(e, f, { signal: dead.signal, ...opt }), act = n => onAction?.(n);
@@ -172,7 +151,7 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
     const s = stage.style; s.width = w + 'px'; s.height = h + 'px'; s.transformOrigin = '0 0'; s.transform = rot === 90 ? `translate(${W}px,0) rotate(90deg)` : rot === -90 ? `translate(0,${H}px) rotate(-90deg)` : 'none';
     s.setProperty('--u', ui.u + 'px'); s.setProperty('--c', ui.u * clamp(+settings.controlSize || 1, .7, 1.3) + 'px'); s.setProperty('--pad', (h < 500 && w / h > 1.9 ? 26 : 14) + 'px'); const sw = Math.round(clamp(w * .5, 316, 430)); s.setProperty('--sw', sw + 'px'); ui.sheet.full = sw;
     stage.classList.toggle('rot', !!rot); stage.classList.toggle('slim', w < 700); stage.classList.toggle('r90', rot === 90); stage.classList.toggle('r270', rot === -90); stage.classList.toggle('swap', !!settings.swapSides); ui.sheet.side = settings.swapSides ? 1 : -1;
-    const z = Math.round(150 * ui.u * (settings.controlSize || 1) * dpr); if (wheelCv.width !== z) { wheelCv.width = wheelCv.height = z; wheelShown = 1e9; }
+    const z = Math.round(150 * ui.u * (settings.controlSize || 1) * dpr); if (wheelCv.width !== z) { wheelCv.width = wheelCv.height = z; wheelShown = 1e9; } ign?.size(Math.round(158 * ui.u * (settings.controlSize || 1) * dpr));
     clu.width = Math.round(270 * ui.u * Math.min(dpr, 2.5)); clu.height = Math.round(92 * ui.u * Math.min(dpr, 2.5)); if (roam) { mapA.width = mapA.height = Math.round(124 * ui.u * Math.min(dpr, 2)); mapB.width = mapB.height = 1; } else mapA.width = mapB.width = Math.round(112 * ui.u * dpr); if (!roam) mapA.height = mapB.height = Math.round(92 * ui.u * dpr); cluKey = ''; drawMap();
     for (const f of resizeFns) f(w, h);
   }
@@ -193,7 +172,7 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
   on(stage, 'pointerdown', e => { if (e.target === canvas || e.target === stage) touched(); try { window.focus(); } catch { /* not allowed here */ } });
 
   // ---------- mini wheel ----------
-  let art = null, artKey = null, hub = null, wheelShown = 1e9; const wheelCv = canvasOf(1, 1), wheelEl = el('div', 'kd-wheel kd-ctl' + (spec.cabin.wheel === 'flat' ? ' flat' : ''), wheelCv), whl = { id: null, ang: 0, last: 0, cx: 0, cy: 0, r: 1 };
+  const f1 = spec.style === 'openwheel'; let liveT = 0, liveK = '', art = null, artKey = null, hub = null, wheelShown = 1e9; const wheelCv = canvasOf(1, 1), wheelEl = el('div', 'kd-wheel kd-ctl' + (spec.cabin.wheel === 'flat' ? ' flat' : '') + (spec.style === 'openwheel' ? ' f1' : ''), wheelCv), whl = { id: null, ang: 0, last: 0, cx: 0, cy: 0, r: 1 };
   const arc = svg('0 0 100 100', '<circle cx="50" cy="50" r="48"/><circle class="a" cx="50" cy="50" r="48" pathLength="360" stroke-dasharray="0 360"/>', 'kd-arc'); wheelEl.append(arc); const arcA = arc.querySelector('.a'); let arcWas = 1e9;
   wheelEl.setAttribute('role', 'slider'); wheelEl.setAttribute('aria-label', 'Steering wheel'); let horn = false;
   const setHorn = v => { if (v !== horn) { horn = v; act(v ? 'horn-on' : 'horn-off'); } };
@@ -206,6 +185,10 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
   const gas = pedal('kd-gas', true), brk = pedal('kd-brk', false), amt = c => { const i = el('i'), d = el('div', 'kd-amt ' + c, i); d.bar = i; return d; }, amtG = amt('g'), amtB = amt('b'), peds = el('div', 'kd-peds kd-ctl', amtB, amtG, brk.el, gas.el);
   let pb = null; const pedRead = ids => { gas.want = brk.want = 0; if (!ids.size) return; pb ??= [boxOf(gas.el), boxOf(brk.el)]; const split = (pb[0].x + pb[1].x + pb[1].w) / 2; for (const [x, y] of ids.values()) { const g = x > split, b = pb[g ? 0 : 1], v = clamp(.12 + 1.25 * (1 - (y - b.y) / b.h), .12, 1), p = g ? gas : brk; p.want = Math.max(p.want, v); } }; // height of the finger on the pedal is how far it is pressed; full by the top third
   hold(peds, ids => { if (ids.size === 1 && gas.v + brk.v < .02) pb = null; pedRead(ids); }, pedRead, pedRead);
+
+  // ---------- starting the car: the key or button stands in for the wheel until the engine runs ----------
+  let camNow = settings.camera, engine = starter ? 'off' : 'on', askT = 0; const ign = starter ? createIgnition({ kind: starter, spec, hub: () => (hub ??= newHub()).canvas, hold, boxOf, fire: n => act('ign-' + n), say: t => toast(t) }) : null;
+  function newHub() { const h = badgeArt(spec, custom, 128); h.onChange(() => { wheelShown = 1e9; }); return h; }
 
   // ---------- buttons ----------
   const hot = (cls, label, icon, down, up) => { const b = btn(cls + ' kd-ctl', label, null, icon); hold(b, () => { b.classList.add('on'); down(); }, ids => { if (!ids.size) { b.classList.remove('on'); up?.(); } }); return b; };
@@ -220,7 +203,8 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
   const wxTime = el('span', 'kd-num'), wxBtn = tap('kd-round kd-wx', 'Weather and time', [wx('clear'), wxTime], () => togglePick());
   const camera = () => { const was = settings.camera; act('camera'); if (settings.camera === was && !onAction) set({ camera: CAMERAS[(CAMERAS.indexOf(was) + 1) % CAMERAS.length] }); toast(C_NAME[settings.camera] + ' view'); };
   const topbar = el('div', 'kd-top', wxBtn, tap('kd-round', 'Change camera', ic('camera'), camera), tap('kd-round', 'X-ray view: springs, loads and grip', ic('xray'), () => act('xray')), tap('kd-round', 'Put the car back on the road', ic('reset'), () => act('reset')), tap('kd-round', 'Pause', ic('pause'), () => act('pause')));
-  ctl.append(wheelEl, peds, hand, nos, pDn, pUp, recentre, topbar);
+  if (ign) { stage.classList.add('ign'); ign.size(Math.round(158 * 2.2)); }
+  ctl.append(wheelEl, ...(ign ? [ign.el] : []), peds, hand, nos, pDn, pUp, recentre, topbar);
 
   // ---------- HUD ----------
   const mapA = canvasOf(1, 1), mapB = canvasOf(1, 1), clu = canvasOf(1, 1), pos = el('div', 'kd-pos kd-num'), lt = el('div', 'kd-lt kd-num'), lbest = el('span'), ldl = el('span', 'kd-dl'), lb = el('div', 'kd-lb kd-num', lbest, ldl);
@@ -326,6 +310,7 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
     if (e.target?.tagName === 'INPUT') { if (e.code === 'Enter' || e.code === 'Escape') e.target.blur(); return; } if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) back(); e.preventDefault(); return; }
     if (mode !== 'drive' || !gate.passed) { if (mode === 'drive' && e.code === 'Enter' && !e.target?.closest?.('button')) begin(); return; }
+    if (e.code === 'Enter' && ign && !ign.gone) { ign.go(); useKeys(); e.preventDefault(); return; }
     const k = KEY[e.code]; if (k) { keys.add(e.code); useKeys(); e.preventDefault(); return; } if (e.repeat) return;
     if (e.code === 'KeyQ') dnQ = true; else if (e.code === 'KeyE') upQ = true; else if (e.code === 'KeyC') camera(); else if (e.code === 'KeyM' && roam) openMap(); else if (e.code === 'KeyR') act('reset'); else if (e.code === 'KeyH') setHorn(true); else return; useKeys();
   });
@@ -337,7 +322,7 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
   function readPad() {
     pad.steer = pad.g = pad.b = pad.h = pad.n = 0; let p = null; try { for (const q of navigator.getGamepads?.() || []) if (q?.connected) { p = q; break; } } catch { return; } if (!p) return;
     const b = i => p.buttons[i]?.value || 0, x = p.axes[0] || 0, dz = .09, m = Math.max(0, Math.abs(x) - dz) / (1 - dz), dp = b(15) - b(14); pad.steer = dp || Math.sign(x) * m * (.45 + .55 * m); pad.g = b(7); pad.b = b(6); pad.n = b(0); pad.h = b(1); let bits = 0; for (const [i, n] of [[5, 1], [4, 2], [3, 4], [9, 8], [8, 16]]) if (b(i) > .5) bits |= n; const hit = bits & ~padWas; padWas = bits;
-    if (pad.steer || pad.g > .05 || pad.b > .05 || hit) { padUsed = 1; useKeys(); } if (hit & 8) back(); if (mode !== 'drive' || !gate.passed) return; if (hit & 1) upQ = true; if (hit & 2) dnQ = true; if (hit & 4) camera(); if (hit & 16) act('reset');
+    if (pad.steer || pad.g > .05 || pad.b > .05 || hit) { padUsed = 1; useKeys(); } if (hit & 8) back(); if (mode !== 'drive' || !gate.passed) return; if (ign && !ign.gone && (pad.n > .5 || hit)) { ign.go(); return; } if (hit & 1) upQ = true; if (hit & 2) dnQ = true; if (hit & 4) camera(); if (hit & 16) act('reset');
   }
 
   // ---------- phone turning ----------
@@ -383,7 +368,7 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
   function wear(p) { Object.assign(custom, p); queued = Object.assign(queued || {}, p); refresh(); }          // sent on once per frame, so dragging a colour stays smooth
   const flush = () => { if (queued) { const p = queued; queued = null; onCustom?.(p); } };
   function dress() {
-    const manual = settings.gears === 'manual', tl = settings.steer === 'tilt' && tilt.on; pDn.hidden = pUp.hidden = !manual; nos.hidden = !settings.nitro; recentre.hidden = !tl; stage.classList.toggle('tilt', tl); stage.classList.toggle('in', settings.camera === 'cockpit');
+    const manual = settings.gears === 'manual', tl = settings.steer === 'tilt' && tilt.on; pDn.hidden = pUp.hidden = !manual; nos.hidden = !settings.nitro; recentre.hidden = !tl; stage.classList.toggle('tilt', tl); stage.classList.toggle('in', camNow === 'cockpit');
     ringArc.style.stroke = custom.nitroColor; nos.style.setProperty('--nos', custom.nitroColor); input.auto = !manual; const w = (settings.time < 5.7 || settings.time > 18.8) && settings.weather === 'clear' ? 'moon' : settings.weather; if (w !== wxShown) { wxShown = w; wxBtn.firstChild.replaceWith(wx(w)); } light(L.off, settings.assists === 'off');
   }
 
@@ -447,8 +432,8 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
         btn('kd-btn', 'Recentre phone steering', () => { if (tilt.on) { tilt.zero(); toast('Steering centred.'); } else toast('Choose "Turn the phone" first.'); }),
         slider('Size of the controls', [.7, 1.3, .05], G('controlSize'), P('controlSize'), pct),
         sw('Swap sides', 'Wheel on the right, pedals on the left', G('swapSides'), P('swapSides')), seg('Gears', [['auto', 'Automatic'], ['manual', 'Manual']], G('gears'), P('gears')), seg('Driving help', [['off', 'Off'], ['normal', 'Normal'], ['full', 'Full']], G('assists'), P('assists')), note('Helps with braking, wheelspin and slides. Turn it off to feel everything the tyres do.'),
-        sw('Nitro', 'Not on the real car. Turn it off for true performance figures', G('nitro'), P('nitro')), seg('Speed in', [['kmh', 'km/h'], ['mph', 'mph']], G('units'), P('units')),
-        field('Keyboard', el('dl', 'kd-keys', [['Arrows or WASD', 'Steer, accelerate, brake'], ['Space', 'Handbrake'], ['Shift', 'Nitro'], ['Q and E', 'Gear down, gear up'], ['C', 'Camera'], ['R', 'Back on the road'], ['H', 'Horn'], ['Esc', 'Pause']].flatMap(([k, t]) => [el('dt', '', k), el('dd', '', t)]))), note('A gamepad works too: triggers for the pedals, left stick to steer, bumpers for gears.')]],
+        sw('Start the car yourself', 'Turn the key or press the start button. Takes effect on the next drive', G('ignition'), P('ignition')), sw('Nitro', 'Not on the real car. Turn it off for true performance figures', G('nitro'), P('nitro')), seg('Speed in', [['kmh', 'km/h'], ['mph', 'mph']], G('units'), P('units')),
+        field('Keyboard', el('dl', 'kd-keys', [['Enter', 'Start the engine'], ['Arrows or WASD', 'Steer, accelerate, brake'], ['Space', 'Handbrake'], ['Shift', 'Nitro'], ['Q and E', 'Gear down, gear up'], ['C', 'Camera'], ['R', 'Back on the road'], ['H', 'Horn'], ['Esc', 'Pause']].flatMap(([k, t]) => [el('dt', '', k), el('dd', '', t)]))), note('A gamepad works too: triggers for the pedals, left stick to steer, bumpers for gears.')]],
       ['Weather and world', () => [weatherTiles(4), slider('Time of day', [0, 23.95, .05], G('time'), P('time'), clock, 'sky'), slider('Time passes', [0, 30, 1], G('timeFlow'), P('timeFlow'), v => v ? `${v} min every second` : 'Stopped'), tiles('Map', 5, MAPS.map(m => [m, M_NAME[m]]), G('map'), v => { if (v !== settings.map) set({ map: v }); }, m => svg('0 0 96 54', m === 'roam' ? ROAMART : MAPART[m]), 'map'), note('Changing the map loads a new road and starts a fresh lap.'), slider('Traffic', [0, 1, .05], G('traffic'), P('traffic'), v => v < .01 ? 'None' : v < .34 ? 'Light' : v < .67 ? 'Medium' : 'Heavy')]],
       ['Graphics', () => [seg('Quality', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], G('quality'), P('quality')), fpsNote, slider('Resolution', [.5, 1, .05], G('scale'), P('scale'), pct), sw('Shadows', '', G('shadows'), P('shadows')), sw('Reflections', 'Wet roads and puddles mirror the scene', G('reflections'), P('reflections')), sw('Ambient occlusion', 'Soft shade in corners and under the car', G('ao'), P('ao')), sw('Bloom', 'Glow around lamps and bright highlights', G('bloom'), P('bloom')), sw('Light shafts', 'Sun and headlamp beams in mist and rain', G('volumetric'), P('volumetric')), slider('Motion blur', [0, 1, .05], G('motionBlur'), P('motionBlur'), pct), slider('Film grain', [0, 1, .05], G('grain'), P('grain'), pct), seg('Colour grade', [['natural', 'Natural'], ['film', 'Film'], ['cool', 'Cool'], ['warm', 'Warm'], ['cinema', 'Cinema'], ['neon', 'Neon'], ['mono', 'Mono']], G('grade'), P('grade'))]],
       ['Sound', () => [slider('Overall volume', [0, 1, .05], G('master'), P('master'), pct), slider('Engine and exhaust', [0, 1.5, .05], G('engine'), P('engine'), pct), slider('Tyres and wind', [0, 1.5, .05], G('road'), P('road'), pct), slider('Rain and surroundings', [0, 1.5, .05], G('ambience'), P('ambience'), pct)]],
@@ -535,9 +520,10 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
 
   // ---------- every frame ----------
   const curve = x => { const s = settings.steerSense, a = Math.abs(x); return Math.sign(x) * s * a / (1 + (s - 1) * a); }; // slope s at the centre, always full lock at the end
-  const showPedal = (p, bar, gas) => { const v = Math.round(p.v * 100) / 100; if (v === p.shown) return; p.shown = v; p.el.style.transform = v ? `perspective(320px) rotateX(${gas ? v * 19 : -v * 15}deg) translateY(${gas ? v * 2 : v * -3}px) scale(${1 - v * .035})` : 'none'; p.fill.style.transform = `scaleY(${v})`; bar.bar.style.transform = `scaleY(${v})`; bar.style.opacity = v ? 1 : 0; };
+  // the gas hinges at the floor, so its top swings away from you; the brake hangs from its arm, so its foot does. Both sink, darken and throw less shadow.
+  const showPedal = (p, bar, gas) => { const v = Math.round(p.v * 100) / 100; if (v === p.shown) return; p.shown = v; p.el.style.transform = v ? `perspective(260px) translateZ(${-v * 16}px) rotateX(${gas ? v * 36 : -v * 30}deg)` : 'none'; p.el.style.setProperty('--p', v); p.fill.style.transform = `scaleY(${v})`; bar.bar.style.transform = `scaleY(${v})`; bar.style.opacity = v ? 1 : 0; };
   function update(dt, st) {
-    dt = clamp(dt || .016, .001, .1); if (st) state = { ...st, s: st.s || st.physics || st.state }; const s = st?.s || st?.physics || st?.state, driving = mode === 'drive' && gate.passed; flush(); readPad();
+    dt = clamp(dt || .016, .001, .1); if (st) state = { ...st, s: st.s || st.physics || st.state }; const s = st?.s || st?.physics || st?.state, driving = mode === 'drive' && gate.passed; flush(); readPad(); const cn = st?.camera || settings.camera; if (cn !== camNow) { camNow = cn; stage.classList.toggle('in', cn === 'cockpit'); }
     // steering: the last thing the driver touched wins
     const lim = settings.wheelTurn * PI / 180, kd = driving ? held('r') - held('l') : 0, sp = Math.abs(s?.speed || 0), full = 1 - .6 * smooth(8, 65, sp); // keys are all or nothing, so they ease off with speed
     if (kd) kSteer = Math.sign(kSteer) === -kd ? damp(kSteer, 0, 16, dt) + kd * dt * 2 : clamp(kSteer + kd * dt * 2.6, -full, full); else kSteer = damp(kSteer, 0, 9, dt);
@@ -545,6 +531,9 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
     let want, tau; if (kd || Math.abs(kSteer) > .02) { want = kSteer; tau = .01; } else if (pad.steer) { want = curve(pad.steer) * full; tau = .06; } else if (settings.steer === 'tilt' && tilt.on) { want = curve(tilt.steer()); tau = .015; } else { want = curve(whl.ang / lim); tau = .012 + .05 * settings.steerFilter; }
     if (!driving) want = settings.steer === 'tilt' && tilt.on ? want : 0; input.steer = Math.abs(want - input.steer) < 5e-4 ? want : input.steer + (want - input.steer) * (1 - Math.exp(-dt / tau));
     const G1 = driving ? Math.max(gas.want, held('g'), pad.g) : 0, B1 = driving ? Math.max(brk.want, held('b'), pad.b) : 0, ease = (p, w, k) => { p.v += clamp(w - p.v, -dt * 11, dt * k); if (Math.abs(p.v - w) < .004) p.v = w; }; ease(gas, G1, keys.size ? 4.5 : 14); ease(brk, B1, keys.size ? 5 : 16);
+    if (ign && driving) { // the pedals move, but the car waits for the key
+      engine = st?.engine || engine; if (!ign.gone) { ign.update(dt, engine); if (ign.gone) stage.classList.remove('ign'); } askT -= dt; if (G1 > .3 && (engine === 'off' || engine === 'acc') && askT < 0) { askT = 3; ign.hint(); toast(starter === 'key' ? 'Turn the key to start the engine first.' : 'Press the start button first.'); }
+    }
     input.throttle = gas.v; input.brake = brk.v; input.hand = driving && (handHeld || held('h') || pad.h > .5) ? 1 : 0; input.nitro = driving && settings.nitro && (nosHeld || held('n') || pad.n > .5) ? 1 : 0; input.gearUp = driving && upQ; input.gearDown = driving && dnQ; upQ = dnQ = false;   // each shift is true for exactly one update
     if (picker.isConnected && (pickT -= dt) < 0) togglePick(false);
     if (mode === 'settings') { liveBar.style.transform = `translateX(${input.steer * (ui.sheet.full - 90) / 2}px)`; if (st && (hudT += dt) > .5) { hudT = 0; text(fpsNote, `Running at ${Math.round(st.fps || 0)} frames a second${settings.quality === 'auto' && st.quality ? ` on ${st.quality}` : ''}.`); } }
@@ -552,10 +541,11 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
     const ang = whl.id != null || (!(settings.steer === 'tilt' && tilt.on) && !kd && !pad.steer && Math.abs(kSteer) < .02) ? whl.ang : settings.steer === 'tilt' && tilt.on && !kd ? clamp(tilt.ang, -PI, PI) : input.steer * lim;
     wheelEl.classList.toggle('held', whl.id != null);
     { const d = Math.round(clamp(ang * 180 / PI, -359, 359)); if (d !== arcWas) { arcWas = d; arcA.setAttribute('stroke-dasharray', Math.abs(d) + ' 360'); arcA.setAttribute('transform', d < 0 ? 'translate(100 0) scale(-1 1) rotate(-90 50 50)' : 'rotate(-90 50 50)'); } }
-    if (Math.abs(ang - wheelShown) > .003 && !keysMode && wheelCv.width > 8) { wheelShown = ang; const wk = [custom.wheel, custom.badge, custom.caliper].join(); if (wk !== artKey) { artKey = wk; art = wheelArt({ ...spec.cabin, wheel: custom.wheel || spec.cabin.wheel }, custom.stitch || spec.cabin.accent || custom.caliper); hub = badgeArt(spec, custom, 128); hub.onChange(() => { wheelShown = 1e9; }); } drawWheel(wheelCv, art, ang); const hg = wheelCv.getContext('2d'), hz = wheelCv.width; hg.globalAlpha = 1; hg.globalCompositeOperation = 'source-over'; hg.setTransform(Math.cos(ang), Math.sin(ang), -Math.sin(ang), Math.cos(ang), hz / 2, hz / 2); hg.drawImage(hub.canvas, -hz * .085, -hz * .085, hz * .17, hz * .17); hg.setTransform(1, 0, 0, 1, 0, 0); }
+    if (f1 && s && (liveT += dt) > .12) { liveT = 0; const q = s.gear + '|' + Math.round(s.speed * 3.6) + '|' + Math.round((s.nitro ?? 1) * 100); if (q !== liveK) { liveK = q; wheelShown = 1e9; } }
+    if (Math.abs(ang - wheelShown) > .003 && !keysMode && engine === 'on' && wheelCv.width > 8) { wheelShown = ang; const wk = [custom.wheel, custom.badge, custom.caliper].join(); if (wk !== artKey) { artKey = wk; art = f1 ? f1WheelArt(spec.look.paint) : wheelArt({ ...spec.cabin, wheel: custom.wheel || spec.cabin.wheel }, custom.stitch || spec.cabin.accent || custom.caliper); hub = newHub(); } drawWheel(wheelCv, art, ang); if (f1) { if (s) art.live(wheelCv.getContext('2d'), wheelCv.width, ang, s, settings.units); } else { const hg = wheelCv.getContext('2d'), hz = wheelCv.width; hg.globalAlpha = 1; hg.globalCompositeOperation = 'source-over'; hg.setTransform(Math.cos(ang), Math.sin(ang), -Math.sin(ang), Math.cos(ang), hz / 2, hz / 2); hg.drawImage(hub.canvas, -hz * .085, -hz * .085, hz * .17, hz * .17); hg.setTransform(1, 0, 0, 1, 0, 0); } }
     showPedal(gas, amtG, true); showPedal(brk, amtB, false); if (!s) return;
     const n = Math.round(clamp(s.nitro ?? 1, 0, 1) * 100); if (n !== nos.n) { nos.n = n; ringArc.setAttribute('stroke-dasharray', n + ' 100'); nos.classList.toggle('dry', n < 2); }
-    if (settings.camera !== 'cockpit') drawCluster(s, performance.now() / 1000); if (st.near && st.lap && track?.length > 2) trace.step(st.near, st.lap);
+    if (camNow !== 'cockpit') drawCluster(s, performance.now() / 1000); if (st.near && st.lap && track?.length > 2) trace.step(st.near, st.lap);
     { const sl = s.slip || [0, 0, 0, 0], drv = spec.drive.wheels, dr = drv === 'FWD' ? Math.max(sl[0], sl[1]) : drv === 'RWD' ? Math.max(sl[2], sl[3]) : Math.max(...sl), help = settings.assists !== 'off'; const f = (l, v) => { l.t = v ? .28 : (l.t || 0) - dt; };
       f(L.abs, s.abs ?? (help && brk.v > .5 && sp > 3 && Math.max(...sl) > .85)); f(L.tc, s.tc ?? (help && gas.v > .3 && brk.v < .1 && dr > .85)); f(L.esc, s.esc ?? (help && sp > 8 && gas.v < .3 && brk.v < .1 && Math.max(sl[2], sl[3]) > .9)); }     // the physics flags last one step, so hold each lamp a moment
     if (roam && (mapT += dt) > .032) { mapT = 0; drawRoam(s, st.traffic?.list || st.traffic); }
@@ -568,7 +558,7 @@ export function createUI(host, { spec, settings, custom, track, canvas, onSettin
   }
   function dispose() { dead.abort(); unlisten(); clearTimeout(tstT); clearTimeout(flashT); setHorn(false); stage.remove(); resizeFns = []; }
 
-  setTimeout(() => { if (!dead.signal.aborted) art ??= wheelArt(spec.cabin, custom.caliper); }, 50);      // shaded while the loading screen is up, not on the first frame of driving
+  setTimeout(() => { if (!dead.signal.aborted) art ??= f1 ? f1WheelArt(spec.look.paint) : wheelArt(spec.cabin, custom.caliper); }, 50);      // shaded while the loading screen is up, not on the first frame of driving
   layout(true); if (track) setTrack(track); dress(); vis(); ldl.hidden = true; document.fonts?.ready.then(() => { cluKey = ''; });
   on(host, 'scroll', () => { host.scrollTop = host.scrollLeft = 0; });
   Object.assign(ui, { update, show, toast, setLoading, error, setTrack, layout, toLocal, dispose, refresh, setWorld, introduce, atlas, onResize: f => { resizeFns.push(f); }, wheelDom: wheelEl, startTilt, recentre: () => tilt.zero() });

@@ -3,6 +3,7 @@ export const defaultSettings = {
   steer: 'wheel',            // 'wheel' (mini wheel) or 'tilt' (turn the phone)
   wheelTurn: 180,            // degrees of mini-wheel turn, each way, for full lock
   tiltRange: 45, steerSense: 1, steerFilter: .35, controlSize: 1, showName: true, swapSides: false, gears: 'auto', assists: 'normal', // off normal full
+  ignition: true,            // you start the car yourself: turn the key, or press the start button
   nitro: true, units: 'kmh', camera: 'cockpit', fov: 72, shake: .6, headLook: true,
   map: 'roam', weather: 'clear', time: 17.2, timeFlow: 0, traffic: .5,        // time in hours; timeFlow = game minutes per real second
   quality: 'auto',           // auto low medium high ultra

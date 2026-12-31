@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { U, clamp, lerp, damp, disposeTree } from './shared.js';
 import { createXray } from './xray.js';
-import { cleanSpec, layout, defaultCustom, withCustom, structKey, EXAMPLES } from './specs.js';
+import { cleanSpec, layout, defaultCustom, withCustom, structKey, startKind, EXAMPLES } from './specs.js';
 import { defaultSettings, QUALITY, WEATHERS, CAMERAS } from './settings.js';
 import { createSky } from './sky.js';
 import { createPost } from './post.js';
@@ -22,12 +22,12 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   const spec = cleanSpec(raw), L = layout(spec); custom = { ...defaultCustom(spec), ...custom }; settings = { ...defaultSettings, ...settings };
   let dead = false, paused = true, raf = 0; const stops = [];
   const canvas = document.createElement('canvas');
-  const state = { camera: settings.camera, fps: 60, lap: { time: 0, best: 0, last: 0, n: 0, started: false }, shake: 0, garage: false };
+  const state = { camera: settings.camera, fps: 60, lap: { time: 0, best: 0, last: 0, n: 0, started: false }, shake: 0, garage: false, engine: settings.ignition === false ? 'on' : 'off', engT: 9, startCam: null }; // engine: off, acc (dash awake), crank, on
   let phys, audio, body, cabin, world, sky, post, fx, renderer, ui, scene, cam, garage = null, built = '', q, auto = settings.quality === 'auto', qName = auto ? guess() : settings.quality, dyn = 1;
 
   // the panels come first so there is something to look at while the rest is built
   const trackStub = { length: 1, mini: new Float32Array(0) };
-  ui = createUI(host, { spec, settings, custom, track: trackStub, canvas, onSettings: setSettings, onCustom: setCustom, onAction: action });
+  ui = createUI(host, { spec, settings, custom, track: trackStub, canvas, starter: state.engine === 'on' ? '' : startKind(spec), onSettings: setSettings, onCustom: setCustom, onAction: action });
   const say = async (f, t) => { ui.setLoading?.(f, t); await tick(); if (dead) throw { code: 'cancelled' }; };
   async function boot() {
     await say(.02, 'Starting the engine room');
@@ -45,7 +45,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     await say(.74, 'Tuning to the real figures'); phys = createPhysics(spec, custom); phys.assists = settings.assists;
     fx = createFX(scene, { count: Math.round(900 * q.particles) }); fx.setLevel(q.particles); fx.setDustColor(DUST[settings.map]);
     post = createPost(renderer); post.setQuality(q); post.set(settings);
-    await say(.8, 'Recording the engine'); audio = createAudio(spec, custom); audio.set(settings);
+    await say(.8, 'Recording the engine'); audio = createAudio(spec, custom); audio.set(settings); if (state.engine === 'off') audio.hold();
     place(); setCam(state.camera); world.traffic?.setDensity(settings.traffic); ui.setTrack?.(world.track); ui.setWorld?.(world);
     await say(.88, 'Warming up'); sky.update(.016, cam, body.root.position); moveCam(1, true); world.update(.016, cam, carInfo());
     resize(); try { await renderer.compileAsync(scene, cam); } catch { /* compiles on first draw instead */ }
@@ -83,7 +83,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     if ('weather' in p || 'time' in p) sky?.set({ time: settings.time, weather: settings.weather }, 'time' in p || paused);
     if ('traffic' in p) world?.traffic?.setDensity(settings.traffic);
     if ('assists' in p && phys) phys.assists = settings.assists;
-    if ('camera' in p && body) setCam(settings.camera);
+    if ('camera' in p && body) { state.startCam = null; setCam(settings.camera); }
     if ('quality' in p) { auto = settings.quality === 'auto'; qName = auto ? guess() : settings.quality; dyn = 1; applyQuality(); }
     if ('shadows' in p && renderer) { renderer.shadowMap.enabled = settings.shadows; scene.traverse(o => { for (const m of [].concat(o.material || [])) m.needsUpdate = true; }); }
     post?.set(settings); audio?.set(settings); if (p.theme) garage?.setTheme(p.theme); if ('bars' in p) bars(); if ('scale' in p) resize();
@@ -104,17 +104,30 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     if (!state.opening || dead) return; state.opening = false; state.garage = 'room'; dress(false); cam.clearViewOffset(); state.off = 0; garage.enter(); garage.camera.aspect = cam.aspect; garage.setCar(body.root, spec); garage.reveal(); gview.focus = 'hero'; post.set({ ...settings, motionBlur: 0, ev: .56 }); post.cut?.(); ui.show('garage');
   }
   function closeGarage() { if (state.garage !== 'room') return; garage.leave(); body.root.removeFromParent(); scene.add(body.root); state.garage = false; post.set({ ...settings, dof: { on: false }, ev: 1 }); sync(0); setCam(state.camera); first = true; post.cut?.(); }
+  // ---------- starting the car ----------
+  function ignition(n) {
+    if (state.engine === 'crank' || state.engine === 'on') return;
+    if (n === 'click') audio?.click(); else if (n === 'off') { state.engine = 'off'; audio?.click(.8); }
+    else if (n === 'acc') { if (state.engine === 'off') { state.engine = 'acc'; audio?.click(); audio?.prime(); } }
+    else if (n === 'start') { state.engine = 'crank'; state.engT = -(audio?.ignite() ?? .7); }
+  }
+  function starting(dt) {
+    if (state.engT > 4) return; const s = phys.s, was = state.engT; state.engT += dt; if (state.engine === 'crank') state.shake = Math.max(state.shake, .16);
+    if (was < 0 && state.engT >= 0) { state.engine = 'on'; state.shake = Math.max(state.shake, spec.engine.type === 'ev' ? 0 : .5); }
+    if (state.startCam && state.engT > 1.7) { const c = state.startCam; state.startCam = null; setCam(c); }
+  }
   function action(n, arg) {
     if (n === 'start' || n === 'resume' || n === 'garage-close') state.opening = false;
     if (n.startsWith('focus-')) { gview.focus = n.slice(6); return; }
     if (n === 'teleport') { teleport(arg); return; }
-    if (n === 'start' || n === 'resume') { if (state.garage === 'room') closeGarage(); else if (state.garage) { state.garage = false; setCam(state.camera); } audio?.start(); audio?.pause?.(false); paused = false; ui.show('drive'); }
+    if (n === 'start' || n === 'resume') { if (state.garage === 'room') closeGarage(); else if (state.garage) { state.garage = false; setCam(state.camera); } audio?.start(); audio?.pause?.(false); paused = false; if (n === 'start' && state.engine !== 'on' && !state.startCam && state.camera !== 'cockpit' && !body.fromGLB) { state.startCam = state.camera; setCam('cockpit'); } ui.show('drive'); }
+    else if (n.startsWith('ign-')) ignition(n.slice(4));
     else if (n === 'pause') { pause(true); ui.show('pause'); }
     else if (n === 'settings') { pause(true); ui.show('settings'); }
     else if (n === 'garage') openGarage().catch(e => { console.error(e); ui.setLoading?.(1, ''); state.garage = false; ui.show('pause'); });
     else if (n === 'garage-close' || n === 'panel-close') { if (state.garage === 'room') closeGarage(); else { state.garage = false; setCam(state.camera); } ui.show('pause'); }
-    else if (n === 'xray') xray();
-    else if (n === 'camera') { if (xr) xray(false); setCam(CAMERAS[(CAMERAS.indexOf(state.camera) + 1) % CAMERAS.length]); settings.camera = state.camera; onSettings?.(settings); }
+    else if (n === 'xray') { if (state.startCam) { setCam(state.startCam); state.startCam = null; } xray(); }
+    else if (n === 'camera') { state.startCam = null; if (xr) xray(false); setCam(CAMERAS[(CAMERAS.indexOf(state.camera) + 1) % CAMERAS.length]); settings.camera = state.camera; onSettings?.(settings); }
     else if (n === 'reset') backOnTrack();
     else if (n === 'restart') { place(); action('resume'); }
     else if (n === 'horn-on') audio?.horn(true); else if (n === 'horn-off') audio?.horn(false);
@@ -155,20 +168,22 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   let head = 0, odo = 0; const nav = {};
   function sync(dt) {
     const s = phys.s, r = body.root; if (state.garage && garage) { bodyIn.throttle = bodyIn.brake = bodyIn.nitro = 0; bodyIn.speed = 0; bodyIn.steer = -.3; bodyIn.head = .5; body.update(dt || .016, bodyIn); return; } r.position.set(s.x, (s.y || 0) + (s.heave || 0), s.z); eu.set(s.pitch || 0, s.yaw, s.roll || 0); r.quaternion.setFromEuler(eu); r.updateMatrixWorld();
-    const want = Math.max(U.uNight.value > .25 ? 1 : 0, sky.state.rain > .3 || sky.state.fog > .5 || world.track.tunnel?.(s.x, s.z) ? .8 : 0); head = damp(head, want, 4, dt); U.uHead.value = head; const nat = settings.map === 'city' || (world.open && world.urban?.(s.x, s.z) > .5); U.uStreet.value.set(state.garage && garage ? 0 : damp(U.uStreet.value.x, nat ? .95 : .7, 2, dt || 1), odo % 1e4, damp(U.uStreet.value.z, nat ? 13 : 16, 2, dt || 1), damp(U.uStreet.value.w, nat ? 1 : .35, 2, dt || 1)); U.uNeon.value = nat ? 1 : .2;
+    const want = state.engine === 'off' && !state.garage ? 0 : Math.max(U.uNight.value > .25 ? 1 : 0, sky.state.rain > .3 || sky.state.fog > .5 || world.track.tunnel?.(s.x, s.z) ? .8 : 0); head = damp(head, want, 4, dt); U.uHead.value = head; const nat = settings.map === 'city' || (world.open && world.urban?.(s.x, s.z) > .5); U.uStreet.value.set(state.garage && garage ? 0 : damp(U.uStreet.value.x, nat ? .95 : .7, 2, dt || 1), odo % 1e4, damp(U.uStreet.value.z, nat ? 13 : 16, 2, dt || 1), damp(U.uStreet.value.w, nat ? 1 : .35, 2, dt || 1)); U.uNeon.value = nat ? 1 : .2;
     U.uCarPos.value.set(s.x, (s.y || 0) + L.sillY + .35, s.z); U.uCarFwd.value.set(Math.sin(s.yaw), 0, Math.cos(s.yaw)); odo += Math.abs(s.speed) * dt;
     bodyIn.steer = s.steerAngle; bodyIn.spin = s.spin; bodyIn.susp = s.susp; bodyIn.brake = s.brake ?? ui.input.brake; bodyIn.throttle = ui.input.throttle; bodyIn.head = head; bodyIn.reverse = s.gear === 'R' || s.gear < 0; bodyIn.nitro = s.nitroOn ? 1 : 0; bodyIn.rain = sky.state.rain; bodyIn.speed = s.speed; body.update(dt, bodyIn); xr?.update(dt || .001, s);
-    cabIn.wheelAngle = s.wheelAngle; cabIn.rpm = s.rpm; cabIn.speed = Math.abs(s.speed); cabIn.units = settings.units; cabIn.gear = s.gear < 0 ? 'R' : s.gear === 0 ? 'N' : s.gear; cabIn.throttle = ui.input.throttle; cabIn.brake = ui.input.brake; cabIn.clutch = s.shifting ? 1 : 0; cabIn.nitro = s.nitro; cabIn.head = head; cabIn.night = U.uNight.value; cabIn.rain = sky.state.rain; cabIn.time = settings.time; cabIn.odo = odo; cabIn.boost = s.boost; cabIn.clock = settings.time; cabIn.hand = ui.input.hand ? 1 : 0; cabIn.gearUp = ui.input.gearUp; cabIn.gearDown = ui.input.gearDown; cabIn.slip = Math.max(...s.slip) > 1.05 && Math.abs(s.speed) > 3; nav.pts = world.track.mini; nav.x = s.x; nav.z = s.z; nav.yaw = s.yaw; cabIn.nav = nav; cabin.update(dt, cabIn);
+    cabIn.wheelAngle = s.wheelAngle; cabIn.rpm = s.rpm; cabIn.power = state.engine !== 'off'; cabIn.speed = Math.abs(s.speed); cabIn.units = settings.units; cabIn.gear = s.gear < 0 ? 'R' : s.gear === 0 ? 'N' : s.gear; cabIn.throttle = ui.input.throttle; cabIn.brake = ui.input.brake; cabIn.clutch = s.shifting ? 1 : 0; cabIn.nitro = s.nitro; cabIn.head = head; cabIn.night = U.uNight.value; cabIn.rain = sky.state.rain; cabIn.time = settings.time; cabIn.odo = odo; cabIn.boost = s.boost; cabIn.clock = settings.time; cabIn.hand = ui.input.hand ? 1 : 0; cabIn.gearUp = ui.input.gearUp; cabIn.gearDown = ui.input.gearDown; cabIn.slip = Math.max(...s.slip) > 1.05 && Math.abs(s.speed) > 3; nav.pts = world.track.mini; nav.x = s.x; nav.z = s.z; nav.yaw = s.yaw; cabIn.nav = nav; cabin.update(dt, cabIn);
     const fx0 = Math.sin(s.yaw), fz0 = Math.cos(s.yaw); for (let i = 0; i < 4; i++) { const X = (i % 2 ? -1 : 1) * L.halfTrack, Z = i < 2 ? L.frontAxle : L.rearAxle; wp[i].x = s.x + fz0 * X + fx0 * Z; wp[i].z = s.z - fx0 * X + fz0 * Z; const f = world.surface(wp[i].x, wp[i].z); wp[i].type = f.type; wp[i].rough = f.rough; wp[i].y = world.open ? world.height(wp[i].x, wp[i].z) : 0; }
   }
   let lastS = null, hint = 0;
   function laps(dt) { const T = world.track, n = T.near(phys.s.x, phys.s.z, hint), l = state.lap; hint = n.s; if (lastS != null) { const d = n.s - lastS; if (d < -T.length / 2) { if (l.started && l.time > 15) { l.last = l.time; if (!l.best || l.time < l.best) { l.best = l.time; ui.toast?.('Best lap'); } l.n++; } l.started = true; l.time = 0; } else if (d > T.length / 2) l.started = false; } lastS = n.s; if (l.started) l.time += dt; return n; }
-  const uiIn = { s: null, near: null, lap: state.lap, camera: '', weather: '', time: 0, fps: 60, traffic: null, quality: '' };
+  const uiIn = { s: null, near: null, lap: state.lap, camera: '', engine: '', weather: '', time: 0, fps: 60, traffic: null, quality: '' };
   function step(dt) {
     U.uTime.value = (U.uTime.value + dt) % 3600;
     if (settings.timeFlow && !paused) { settings.time = (settings.time + dt * settings.timeFlow / 60) % 24; state.skyT = (state.skyT || 0) + dt; if (state.skyT > .5) { state.skyT = 0; sky.set({ time: settings.time, weather: settings.weather }); } }
     if (!paused) {
-      const inp = ui.input; inp.auto = settings.gears === 'auto'; if (!settings.nitro) inp.nitro = 0; phys.step(dt, inp, world.surface, world.open ? world.height : undefined);
+      const inp = ui.input; inp.auto = settings.gears === 'auto'; if (!settings.nitro) inp.nitro = 0; starting(dt);
+      if (state.engine === 'on') { phys.step(dt, inp, world.surface, world.open ? world.height : undefined); const f = state.engT, P = spec.engine; if (f < 2 && P.type !== 'ev') phys.s.rpm = Math.max(phys.s.rpm, (P.idle || 800) * (1 + 1.1 * Math.min(1, f / .16) * Math.exp(-Math.max(0, f - .16) * 2.6))); } // it fires, flares and settles
+      else { const s = phys.s; s.rpm = state.engine === 'crank' && spec.engine.type !== 'ev' ? 230 + 60 * Math.sin(U.uTime.value * 40) : 0; s.load = s.throttle = s.boost = 0; s.brake = inp.brake; } // parked: nothing turns until the driver starts it
       const c = phys.collide?.(world.track, world.traffic, world); if (c?.strength > .02) { state.shake = Math.min(1, state.shake + c.strength); if (c.strength > .08) audio.hit(c.strength); fx.sparks(c.x ?? phys.s.x, (phys.s.y || 0) + .5, c.z ?? phys.s.z, phys.s.vx, phys.s.vz, Math.min(14, Math.ceil(c.strength * 30))); }
       if (world.open) hint = world.track.near(phys.s.x, phys.s.z, hint).s; else laps(dt);
     }
@@ -182,8 +197,8 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     if (inside) cabin.renderMirror?.(renderer, scene, body.root);
     pinfo.dt = dt; pinfo.car.speed = phys.s.speed; pinfo.car.nitro = phys.s.nitroOn ? 1 : 0; pinfo.car.cockpit = inside; pinfo.sky = sky; post.render(scene, cam, pinfo); fx.clearRanges();
     if (sky.flash.id !== state.bolt) { state.bolt = sky.flash.id; if (!paused && state.bolt) audio.thunder(sky.flash.delay, sky.flash.strength); }
-    const cover = uiIn.near && world.track.cover ? world.track.cover(uiIn.near.s) : 0; scene.environmentIntensity = 1 - .75 * cover; audIn.cockpit = inside; audIn.rain = sky.state.rain * (1 - cover); audIn.wind = U.uWind.value.length(); audIn.surfaceType = wp[2].type; audIn.night = sky.state.night; audIn.place = settings.map === 'roam' ? (world.urban?.(phys.s.x, phys.s.z) > .5 ? 'city' : 'nature') : settings.map === 'city' || settings.map === 'coast' ? settings.map : 'nature'; audIn.traffic = world.traffic?.list; if (!paused) audio.update(dt, phys.s, audIn);
-    uiIn.s = phys.s; uiIn.near = world.track.near(phys.s.x, phys.s.z, hint); uiIn.camera = state.camera; uiIn.weather = settings.weather; uiIn.time = settings.time; uiIn.fps = state.fps; uiIn.traffic = world.traffic?.list; uiIn.quality = qName; uiIn.boost = phys.s.boost; ui.update(dt, uiIn);
+    const cover = uiIn.near && world.track.cover ? world.track.cover(uiIn.near.s) : 0; scene.environmentIntensity = 1 - .75 * cover; audIn.cockpit = inside; audIn.rain = sky.state.rain * (1 - cover); audIn.wind = U.uWind.value.length(); audIn.surfaceType = wp[2].type; audIn.night = sky.state.night; audIn.place = settings.map === 'roam' ? (world.urban?.(phys.s.x, phys.s.z) > .5 ? 'city' : 'nature') : settings.map === 'city' || settings.map === 'coast' ? settings.map : 'nature'; audIn.traffic = world.traffic?.list; if (!paused && !state.mute) try { audio.update(dt, phys.s, audIn); } catch (e) { state.mute = true; console.error(e); } // a sound fault must never take the controls with it
+    uiIn.s = phys.s; uiIn.near = world.track.near(phys.s.x, phys.s.z, hint); uiIn.camera = state.camera; uiIn.engine = state.engine; uiIn.weather = settings.weather; uiIn.time = settings.time; uiIn.fps = state.fps; uiIn.traffic = world.traffic?.list; uiIn.quality = qName; uiIn.boost = phys.s.boost; ui.update(dt, uiIn);
   }
   function resize() { if (!post) return; const w = ui.width || host.clientWidth || innerWidth, h = ui.height || host.clientHeight || innerHeight; if (!w || !h) return; const d = Math.min(devicePixelRatio || 1, q.dpr) * dyn; cam.aspect = w / h; cam.updateProjectionMatrix(); if (garage) { garage.camera.aspect = w / h; garage.camera.updateProjectionMatrix(); } post.setSize(w, h, d); canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; }
   // hold the frame rate: shrink the picture first, then step the quality down

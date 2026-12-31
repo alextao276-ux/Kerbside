@@ -105,6 +105,10 @@ const FX = {
   flutter: r => { let l = 0, h = 0, p = 0; return norm(make(.62, t => { const w = r() * 2 - 1, f = .2; l += f * h; const q = w - l - h * .55; h += f * q; p += lerp(30, 17, t / .62) / SR; const c = p % 1; return h * exp(-c * 5) * min(1, c * 30) * exp(-t / .28); }), .8); },
   nitro: r => { const n = make(2.3, () => r() * 2 - 1), a = bandpass(n, 5600, 1), b = bandpass(n, 260, 1.1), c = bandpass(n, 900, 1.5); return rmsTo(wrapFade(make(2.3, (t, i) => a[i] * .9 + b[i] * 1.6 + c[i] * .5), 8000), .25); },
   crunch: r => { let e = 0; const n = make(2.2, () => { if (r() < .006) e = r(); e *= .9965; return (r() * 2 - 1) * (.1 + e); }); return rmsTo(wrapFade(bandpass(n, 1200, .8), 7000), .2); },
+  // the lock's detents: a hard tick, then the spring behind it
+  click: r => { let l = 0; return norm(make(.09, t => { const w = r() * 2 - 1; l += (w - l) * .5; return l * exp(-t / .0016) * 1.6 + (sin(PI2 * 2900 * t) * .5 + sin(PI2 * 4700 * t) * .35) * exp(-t / .004) + (t > .012 ? (sin(PI2 * 1700 * t) * .4 + w * .2) * exp(-(t - .012) / .006) : 0) + sin(PI2 * 240 * t) * exp(-t / .012) * .5; }), .8); },
+  // the fuel pump priming under the back seat
+  prime: r => { let p = 0, l = 0; return norm(make(1.5, t => { p += (188 + 22 * min(1, t * 5)) / SR; l += ((r() * 2 - 1) - l) * .12; return (sin(PI2 * p) + .5 * sin(PI2 * p * 2.02) + .25 * sin(PI2 * p * 5.1) + l * 1.2) * min(1, t / .05) * min(1, max(0, 1.5 - t) / .12); }), .5); },
   // a wheel dropping into a hole: a dull body knock and a little rattle
   thump: r => { let l = 0, m = 0; return norm(make(.34, t => { const w = r() * 2 - 1; l += (w - l) * .06; m += (w - m) * .3; return (sin(PI2 * (48 * t + .9 * (1 - exp(-t * 30)))) * exp(-t / .07) + l * exp(-t / .045) * 2.2 + (m - l) * exp(-t / .02) * .25) * min(1, t / .002) * min(1, (.34 - t) / .05); }), .8); },
   // leaves and twigs dragging along the bodywork
@@ -134,7 +138,7 @@ export function createAudio(spec, custom = {}, opt = {}) {
   ready = render();
 
   // ---- the graph
-  const buffer = (...ch) => { const b = new AudioBuffer({ length: ch[0].length, numberOfChannels: ch.length, sampleRate: SR }); ch.forEach((c, i) => b.copyToChannel(c, i)); return b; };
+  const bufferAt = (rate, ...ch) => { const b = new AudioBuffer({ length: ch[0].length, numberOfChannels: ch.length, sampleRate: rate }); ch.forEach((c, i) => b.copyToChannel(c, i)); return b; }, buffer = (...ch) => bufferAt(SR, ...ch);
   function graph() {
     const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }, F = (type, f, q, to) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (to) b.connect(to); return b; };
     const loop = (buf, to, when = 0) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(to); s.start(when); L.src.push(s); return s; };
@@ -146,8 +150,9 @@ export function createAudio(spec, custom = {}, opt = {}) {
     // a little more weight under the engine: a low shelf, with a subsonic cut so it costs no headroom
     const weight = F('lowshelf', 150, .7, trim), sub = F('highpass', 28, .7, weight); weight.gain.value = 3.5; L.eng = G(1, sub); L.road = G(1, trim); L.amb = G(1, trim); L.dry = trim;
     // cabin: a very short, dull room
-    const ir = new Float32Array(round(.11 * SR)), ir2 = new Float32Array(ir.length); for (const b of [ir, ir2]) { let l = 0; for (let i = 0; i < b.length; i++) { l += ((R() * 2 - 1) - l) * .35; b[i] = l * exp(-i / (SR * .021)); } for (const [t, g] of [[.0031, .5], [.0052, .38], [.0079, .3], [.0113, .2]]) b[round(t * SR * (b === ir ? 1 : 1.13))] += g; }
-    const conv = ctx.createConvolver(); conv.normalize = true; conv.buffer = buffer(ir, ir2); L.wet = G(0, trim); conv.connect(L.wet); L.room = G(1, conv);
+    const hz = ctx.sampleRate, ir = new Float32Array(round(.11 * hz)), ir2 = new Float32Array(ir.length); for (const b of [ir, ir2]) { let l = 0; for (let i = 0; i < b.length; i++) { l += ((R() * 2 - 1) - l) * .35; b[i] = l * exp(-i / (hz * .021)); } for (const [t, g] of [[.0031, .5], [.0052, .38], [.0079, .3], [.0113, .2]]) b[round(t * hz * (b === ir ? 1 : 1.13))] += g; }
+    const conv = ctx.createConvolver(); conv.normalize = true; conv.buffer = bufferAt(hz, ir, ir2); // a convolver only takes a buffer at the output's own rate, which is 48 kHz on phones
+    L.wet = G(0, trim); conv.connect(L.wet); L.room = G(1, conv);
     // exhaust and engine bay paths, each with a filter that closes in the cabin
     L.exG = G(1, L.eng); L.exF = F('lowpass', 9000, .5, L.exG); L.exB = F('peaking', 95, .9, L.exF); L.exB.gain.value = 0; L.exSend = G(.5, L.room); L.exG.connect(L.exSend); L.cut = G(1, L.exB); L.chop = G(1, L.cut);
     L.bayG = G(.3, L.eng); L.bayF = F('lowpass', 9000, .5, L.bayG); L.baySend = G(.6, L.room); L.bayG.connect(L.baySend); L.bay = G(1, L.bayF);
@@ -192,9 +197,10 @@ export function createAudio(spec, custom = {}, opt = {}) {
     a.gain.setValueAtTime(0, t0); o.connect(a); for (let i = 0; i < n; i++) { const t = t0 + i * (.09 + .03 * random()), f = base * (1 + random() * .15); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * up, t + .055); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + .012); a.gain.linearRampToValueAtTime(0, t + .06); }
     o.start(t0); o.stop(t0 + n * .13 + .1); o.onended = () => { o.disconnect(); a.disconnect(); pan?.disconnect(); };
   }
-  const st = { rpm: 0, load: 0, thr: 0, boost: 0, gear: 1, lift: 9, popT: 0, popN: 0, limT: 9, nitro: false, age: 0, flare: 0, flareT: 9, cock: null, gust: 0, near: null, thumpT: 0, birdT: 3, wet: false, pend: [], hornOn: false, boardT: 0 };
-  const ignite = () => { st.age = 0; st.flareT = -(raw.starter ? raw.starter.length / SR - .08 : 0);
-    const t = ctx.currentTime; live.master.gain.setValueAtTime(0, t); live.master.gain.linearRampToValueAtTime(cfg.master, t + .06); live.last.set(live.master.gain, cfg.master);
+  const st = { rpm: 0, load: 0, thr: 0, boost: 0, gear: 1, lift: 9, popT: 0, popN: 0, limT: 9, nitro: false, age: 0, flare: 0, flareT: 9, cock: null, gust: 0, near: null, thumpT: 0, birdT: 3, wet: false, pend: [], hornOn: false, boardT: 0, eng: 'auto' };
+  const crankT = () => d.ev ? 0 : raw.starter ? raw.starter.length / SR - .08 : d.truck ? .98 : .7;
+  const wakeUp = () => { st.age = 0; const t = ctx.currentTime; live.master.gain.setValueAtTime(0, t); live.master.gain.linearRampToValueAtTime(cfg.master, t + .06); live.last.set(live.master.gain, cfg.master); };
+  const ignite = () => { const t = ctx.currentTime; st.flareT = -crankT();
     if (d.ev) { for (const [f, w] of [[523, 0], [784, .13], [1046, .26]]) { const g = live.G(0, live.amb), o = ctx.createOscillator(); o.frequency.value = f; o.connect(g); g.gain.setValueAtTime(0, t + w); g.gain.linearRampToValueAtTime(.09, t + w + .03); g.gain.setTargetAtTime(0, t + w + .05, .16); o.start(t + w); o.stop(t + w + 1.2); o.onended = () => { o.disconnect(); g.disconnect(); }; } }
     else shot(live.bufs.starter, live.bay, .9); };
 
@@ -209,10 +215,15 @@ export function createAudio(spec, custom = {}, opt = {}) {
     async start() {
       if (on || dead) return; on = true; left = 14; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
       if (!ctx) { try { ctx = opt.context || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); } catch { on = false; return; } listen(true); if (!opt.context) ctx.resume?.().catch(() => {}); }
-      let w; do { w = ready; await w; } while (w !== ready); if (dead || !on || live) return; graph(); live.lv = null; api.set({}); ignite();
+      let w; do { w = ready; await w; } while (w !== ready); if (dead || !on || live) return; try { graph(); } catch (e) { console.error(e); if (live) { try { kill(live); } catch {} live = null; } return; } live.lv = null; api.set({}); wakeUp(); st.flareT = st.eng === 'off' ? -1e9 : 9; if (st.eng === 'auto') ignite();
     },
+    // the driver's key: 'off' keeps the engine silent, ignite() cranks it and returns how long the starter turns
+    hold() { st.eng = 'off'; st.flareT = -1e9; },
+    ignite() { st.eng = 'on'; if (live) ignite(); return crankT(); },
+    click(k = 1) { if (live) shot(live.bufs.click, live.bay, .5 * k, .95 + random() * .1, 0, 0, .2); },
+    prime() { if (live && !d.ev && !d.classic) shot(live.bufs.prime, live.bay, .16, 1, .06, 900, .3); },
     set(s) { for (const k in cfg) if (Number.isFinite(s?.[k])) cfg[k] = clamp(s[k], 0, 1.5); if (!live) return; now = ctx.currentTime; if (st.age > .1 && !held) T(live.master.gain, cfg.master, .05); T(live.eng.gain, cfg.engine, .05); T(live.road.gain, cfg.road * 1.1, .05); T(live.amb.gain, cfg.ambience * 1.1, .05); T(live.wet.gain, st.cock ? .55 : 0, .08); },
-    setCustom(c) { const n = describe(spec, c || {}), same = abs(n.open - d.open) < .02; custom = c || {}; if (same) return; d = n; st.rpm = 0; const mine = gen + 1; ready = render().then(() => { if (live && on && !dead && gen === mine) { st.rpm = 0; const old = live; now = ctx.currentTime; old.master.gain.cancelScheduledValues(now); old.master.gain.setTargetAtTime(0, now, .04); setTimeout(() => kill(old), 400); graph(); st.age = 1; st.flareT = 9; live.master.gain.setTargetAtTime(cfg.master, now, .08); live.last.set(live.master.gain, cfg.master); api.set({}); st.cock = null; } }); },
+    setCustom(c) { const n = describe(spec, c || {}), same = abs(n.open - d.open) < .02; custom = c || {}; if (same) return; d = n; st.rpm = 0; const mine = gen + 1; ready = render().then(() => { if (live && on && !dead && gen === mine) { st.rpm = 0; const old = live; now = ctx.currentTime; old.master.gain.cancelScheduledValues(now); old.master.gain.setTargetAtTime(0, now, .04); setTimeout(() => kill(old), 400); graph(); st.age = 1; st.flareT = st.eng === 'off' ? -1e9 : 9; live.master.gain.setTargetAtTime(cfg.master, now, .08); live.last.set(live.master.gain, cfg.master); api.set({}); st.cock = null; } }); },
     pause(v) { // fades out, then stops the clock; the car's sound carries on from the same place
       v = !!v; if (v === held) return; held = v; if (!ctx || !on || opt.context || ctx.state === 'closed') return; if (v) { api.horn(false); if (live) { now = ctx.currentTime; T(live.master.gain, 0, .025); } setTimeout(() => { if (held && on) ctx.suspend().catch(() => {}); }, 140); }
       else { wake(); if (live) { now = ctx.currentTime; T(live.master.gain, cfg.master, .04); } } },
