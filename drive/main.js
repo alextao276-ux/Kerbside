@@ -27,7 +27,8 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
 
   // the panels come first so there is something to look at while the rest is built
   const trackStub = { length: 1, mini: new Float32Array(0) };
-  ui = createUI(host, { spec, settings, custom, track: trackStub, canvas, starter: state.engine === 'on' ? '' : startKind(spec), onSettings: setSettings, onCustom: setCustom, onAction: action });
+  ui = createUI(host, { spec, settings, custom, track: trackStub, canvas, starter: state.engine === 'on' ? '' : startKind(spec), onSettings: setSettings, onCustom: setCustom, onAction: action, onLook: dx => { if (!xr) return false; xo += dx * .008; return true; } });
+  const touch = navigator.maxTouchPoints > 0, tuned = n => touch && QUALITY[n].msaa > 2 ? { ...QUALITY[n], msaa: 2 } : QUALITY[n]; // phone screens are too fine to need four samples a pixel
   const say = async (f, t) => { ui.setLoading?.(f, t); await tick(); if (dead) throw { code: 'cancelled' }; };
   async function boot() {
     await say(.02, 'Starting the engine room');
@@ -35,7 +36,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.shadowMap.enabled = settings.shadows; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!dead) { pause(true); ui.error?.('Your phone ran short of graphics memory. Try again on a lower quality.', () => action('exit')); } });
     scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(settings.fov, 2, .06, 9000); scene.add(cam);
-    q = QUALITY[qName];
+    q = tuned(qName);
     await say(.06, 'Painting the sky'); sky = createSky(renderer, scene, { quality: qName }); sky.set({ time: settings.time, weather: settings.weather }, true);
     await say(.16, 'Laying the road'); world = await createWorld(renderer, scene, { map: settings.map, seed: 'kerbside-' + settings.map, quality: qName, makeTrafficCar: createTrafficCar });
     aimSun(); await say(.5, 'Shaping the bodywork'); body = null;
@@ -49,7 +50,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     place(); setCam(state.camera); world.traffic?.setDensity(settings.traffic); ui.setTrack?.(world.track); ui.setWorld?.(world);
     await say(.88, 'Warming up'); sky.update(.016, cam, body.root.position); moveCam(1, true); world.update(.016, cam, carInfo());
     resize(); try { await renderer.compileAsync(scene, cam); } catch { /* compiles on first draw instead */ }
-    frame(.016); await say(.97, 'Ready'); frame(.016); if (dead) return;
+    frame(.016); await say(.95, 'Matching your phone'); await warmUp(); if (dead) return; await say(.99, 'Ready'); frame(.016); if (dead) return;
     ui.setLoading?.(1, ''); bars(); state.garage = true; orbit.a = phys.s.yaw - .8; dress(false); ui.show(start);
   }
   function guess() { const s = Math.min(screen.width, screen.height) * (devicePixelRatio || 1), touch = navigator.maxTouchPoints > 0; return !touch ? 'high' : s >= 1100 ? 'high' : s >= 720 ? 'medium' : 'low'; }
@@ -88,7 +89,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     if ('shadows' in p && renderer) { renderer.shadowMap.enabled = settings.shadows; scene.traverse(o => { for (const m of [].concat(o.material || [])) m.needsUpdate = true; }); }
     post?.set(settings); audio?.set(settings); if (p.theme) garage?.setTheme(p.theme); if ('bars' in p) bars(); if ('scale' in p) resize();
   }
-  function applyQuality() { q = QUALITY[qName]; if (!post) return; post.setQuality(q); sky.setQuality?.(qName); world.setQuality?.(qName); fx.setLevel(q.particles); resize(); }
+  function applyQuality() { q = tuned(qName); if (!post) return; post.setQuality(q); sky.setQuality?.(qName); world.setQuality?.(qName); fx.setLevel(q.particles); resize(); }
   async function reloadMap() { if (state.loading) return; state.loading = true; pause(true); try { await say(.1, 'Building the new map'); world.dispose(); await tick(); world = await createWorld(renderer, scene, { map: settings.map, seed: 'kerbside-' + settings.map, quality: qName, makeTrafficCar: createTrafficCar }); aimSun(); fx.setDustColor(DUST[settings.map]); world.traffic?.setDensity(settings.traffic); ui.setTrack?.(world.track); ui.setWorld?.(world); state.lap = { time: 0, best: 0, last: 0, n: 0, started: false }; place(); first = true; moveCam(1, true); world.update(.016, cam, carInfo()); try { await renderer.compileAsync(scene, cam); } catch { } frame(.016); ui.setLoading?.(1, ''); } catch (e) { if (e?.code !== 'cancelled') { console.error(e); ui.error?.("That map didn't load.", reloadMap); } } state.loading = false; }
   let rebuildT = 0;
   async function rebuild() {
@@ -138,9 +139,17 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   // ---------- cameras ----------
   var first = true; const cp = new THREE.Vector3(), look = new THREE.Vector3(), v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), eu = new THREE.Euler(0, 0, 0, 'YXZ'), qt = new THREE.Quaternion(), orbit = { a: .7, h: .2, d: 0 };
   let xa = 0, xo = .72, camY = 0, camYaw = 0, headYaw = 0, gx = 0, gy = 0, fovNow = settings.fov;
+  const lk = { y: 0, p: 0, z: 1 };
+  function lookAround(dt, sp) { // eases after the finger, and swings back to the road once you're moving and have let go
+    const K = ui.look; if (!K) return; K.idle += dt; const near = state.camera === 'cockpit' || state.camera === 'hood'; if (near) K.yaw = clamp(K.yaw, -2.35, 2.35); K.pitch = clamp(K.pitch, near ? -.6 : -.45, near ? .85 : 1.05);
+    if (K.home || first) { K.yaw = Math.atan2(Math.sin(K.yaw), Math.cos(K.yaw)); if (K.home) K.back = true; K.home = false; if (first) { K.yaw = K.pitch = lk.y = lk.p = 0; } } if (K.held && K.moved > 8) K.back = false;
+    if (!K.held && settings.lookBack && sp > 2.5 && K.idle > 1.6 && (K.yaw || K.pitch)) { if (!K.back) K.yaw = Math.atan2(Math.sin(K.yaw), Math.cos(K.yaw)); K.back = true; }
+    if (K.back) { const w = Math.round((lk.y - K.yaw) / (2 * Math.PI)) * 2 * Math.PI; lk.y -= w; K.yaw = damp(K.yaw, 0, 5, dt); K.pitch = damp(K.pitch, 0, 5, dt); if (Math.abs(K.yaw) + Math.abs(K.pitch) < .004) { K.yaw = K.pitch = 0; K.back = false; } }
+    lk.y = damp(lk.y, K.yaw, 26, dt); lk.p = damp(lk.p, K.pitch, 26, dt); lk.z = damp(lk.z, K.zoom, 12, dt);
+  }
   function moveCam(dt, snap) {
-    const s = phys.s, root = body.root, inside = state.camera === 'cockpit', sp = Math.abs(s.speed), asp = cam.aspect;
-    let fov = settings.fov * (inside ? 1 : .8) + clamp(sp / 90, 0, 1) * (inside ? 5 : 10) + (s.nitroOn ? 7 : 0);
+    const s = phys.s, root = body.root, inside = state.camera === 'cockpit', sp = Math.abs(s.speed), asp = cam.aspect; if (!state.garage) lookAround(dt, sp);
+    let fov = settings.fov * (inside ? 1 : .8) + clamp(sp / 90, 0, 1) * (inside ? 5 : 10) + (s.nitroOn ? 11 : 0); if ((inside || state.camera === 'hood') && !state.garage) fov = clamp(fov * lerp(1, lk.z, .55), 32, 100);
     if (state.garage) { fov = 34; if (!orbit.hold) { orbit.t = (orbit.t || 0) + dt; orbit.a = damp(orbit.a, s.yaw + - (.95 + Math.sin(orbit.t * .22) * .55), .9, dt); } const d = spec.dims.length * 1.75 * Math.max(1, 1.5 / asp) + 1.2; cp.set(s.x + Math.sin(orbit.a) * d * Math.cos(orbit.h), (s.y || 0) + .35 + Math.sin(orbit.h) * d * .75, s.z + Math.cos(orbit.a) * d * Math.cos(orbit.h)); look.set(s.x, (s.y || 0) + spec.dims.height * .42, s.z); cam.position.copy(cp); cam.up.set(0, 1, 0); cam.lookAt(look); }
     else if (inside || state.camera === 'hood') {
       gx = damp(gx, clamp(s.ax, -12, 12), 7, dt); gy = damp(gy, clamp(s.ay, -12, 12), 7, dt); const m = settings.shake;
@@ -149,13 +158,13 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
       root.updateWorldMatrix(true, false); cabin.root.updateWorldMatrix(true, false); cam.position.copy(v0).applyMatrix4(cabin.root.matrixWorld);
       const n = settings.headLook && inside ? clamp(s.steerAngle * 1.1 + s.yawRate * .22, -.5, .5) * clamp(sp / 6, 0, 1) : 0; headYaw = damp(headYaw, n, 4, dt);
       eu.set(-.075 + (inside ? 0 : .02), Math.PI + headYaw, 0); qt.setFromEuler(eu); cam.quaternion.copy(root.quaternion).multiply(qt);
-      eu.setFromQuaternion(cam.quaternion); eu.z *= world.open ? .7 : .35; eu.x = lerp(eu.x, (cabin.view.drive ?? -.075) - (s.slope || 0), .5); cam.quaternion.setFromEuler(eu);
+      eu.setFromQuaternion(cam.quaternion); eu.z *= world.open ? .7 : .35; eu.x = clamp(lerp(eu.x, (cabin.view.drive ?? -.075) - (s.slope || 0), .5) - lk.p, -1.2, 1.2); eu.y -= lk.y; cam.quaternion.setFromEuler(eu);
     } else {
       const far = state.camera === 'far', d = spec.dims.length * (far ? 1.55 : 1.08) + 1.5 + clamp(sp / 80, 0, 1) * .9, h = spec.dims.height * (far ? 1.5 : 1.02) + .45, travel = sp > 3 && s.speed > 0 ? Math.atan2(s.vx, s.vz) : s.yaw;
       let dy = Math.atan2(Math.sin(lerpA(s.yaw, travel, .55) - camYaw), Math.cos(lerpA(s.yaw, travel, .55) - camYaw)); if (snap || first) { camYaw = s.yaw; dy = 0; } camYaw += dy * (1 - Math.exp(-dt * 6.5));
-      camY = first || snap ? (s.y || 0) : damp(camY, s.y || 0, 9, dt); xa = damp(xa, xr ? xo : 0, 5, dt); const ca = camYaw + xa, dd = d * (xr ? .92 : 1), hh = h * (xr ? .92 : 1); cp.set(s.x - Math.sin(ca) * dd, camY + hh, s.z - Math.cos(ca) * dd); if (world.open) cp.y = Math.max(cp.y, world.height(cp.x, cp.z) + .5); if (first || snap) cam.position.copy(cp); else { cam.position.copy(cp); }
+      camY = first || snap ? (s.y || 0) : damp(camY, s.y || 0, 9, dt); xa = damp(xa, xr ? xo : 0, 5, dt); const ca = camYaw + xa - lk.y, d0 = d * (xr ? .92 : 1) * lk.z, h0 = h * (xr ? .92 : 1), ly = spec.dims.height * .62, R = Math.hypot(d0, (h0 - ly) * lk.z), el = clamp(Math.atan2((h0 - ly) * lk.z, d0) + lk.p, -.12, 1.35), dd = Math.cos(el) * R, hh = Math.max(.28, ly + Math.sin(el) * R); cp.set(s.x - Math.sin(ca) * dd, camY + hh, s.z - Math.cos(ca) * dd); if (world.open) cp.y = Math.max(cp.y, world.height(cp.x, cp.z) + .5); if (first || snap) cam.position.copy(cp); else { cam.position.copy(cp); }
       const t = U.uTime.value, k = settings.shake * (state.shake * .06 + clamp((sp - 45) / 60, 0, 1) * .012 + (s.nitroOn ? .012 : 0)); cam.position.x += Math.sin(t * 47) * k; cam.position.y += Math.sin(t * 59) * k;
-      { const f = xr ? .4 : 5; look.set(s.x + Math.sin(camYaw) * f, (s.y || 0) + spec.dims.height * (xr ? .42 : .62), s.z + Math.cos(camYaw) * f); } cam.up.set(0, 1, 0); cam.lookAt(look);
+      { const f = xr ? .4 : lerp(5, .1, Math.min(1, Math.abs(Math.atan2(Math.sin(lk.y), Math.cos(lk.y))) * 1.1 + Math.max(0, lk.p) * 1.2)); look.set(s.x + Math.sin(camYaw) * f, (s.y || 0) + spec.dims.height * (xr ? .42 : .62), s.z + Math.cos(camYaw) * f); } cam.up.set(0, 1, 0); cam.lookAt(look);
     }
     fovNow = first || snap ? fov : damp(fovNow, fov, 5, dt); const v = inside && !state.garage ? fovNow : fovNow * (asp < 1.2 ? 1.25 : 1); if (Math.abs(cam.fov - v) > .01) { cam.fov = v; cam.updateProjectionMatrix(); } first = false;
     const sh = ui.sheet?.width || 0, off = paused && sh ? ui.sheet.side * sh / 2 : 0; if (off !== state.off) { state.off = off; if (off) cam.setViewOffset(ui.width, ui.height, off, 0, ui.width, ui.height); else cam.clearViewOffset(); post?.cut?.(); }
@@ -198,12 +207,26 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     pinfo.dt = dt; pinfo.car.speed = phys.s.speed; pinfo.car.nitro = phys.s.nitroOn ? 1 : 0; pinfo.car.cockpit = inside; pinfo.sky = sky; post.render(scene, cam, pinfo); fx.clearRanges();
     if (sky.flash.id !== state.bolt) { state.bolt = sky.flash.id; if (!paused && state.bolt) audio.thunder(sky.flash.delay, sky.flash.strength); }
     const cover = uiIn.near && world.track.cover ? world.track.cover(uiIn.near.s) : 0; scene.environmentIntensity = 1 - .75 * cover; audIn.cockpit = inside; audIn.rain = sky.state.rain * (1 - cover); audIn.wind = U.uWind.value.length(); audIn.surfaceType = wp[2].type; audIn.night = sky.state.night; audIn.place = settings.map === 'roam' ? (world.urban?.(phys.s.x, phys.s.z) > .5 ? 'city' : 'nature') : settings.map === 'city' || settings.map === 'coast' ? settings.map : 'nature'; audIn.traffic = world.traffic?.list; if (!paused && !state.mute) try { audio.update(dt, phys.s, audIn); } catch (e) { state.mute = true; console.error(e); } // a sound fault must never take the controls with it
-    uiIn.s = phys.s; uiIn.near = world.track.near(phys.s.x, phys.s.z, hint); uiIn.camera = state.camera; uiIn.engine = state.engine; uiIn.weather = settings.weather; uiIn.time = settings.time; uiIn.fps = state.fps; uiIn.traffic = world.traffic?.list; uiIn.quality = qName; uiIn.boost = phys.s.boost; ui.update(dt, uiIn);
+    uiIn.s = phys.s; uiIn.near = world.track.near(phys.s.x, phys.s.z, hint); uiIn.camera = state.camera; uiIn.engine = state.engine; uiIn.weather = settings.weather; uiIn.time = settings.time; uiIn.fps = state.fps; uiIn.traffic = world.traffic?.list; uiIn.quality = qName; uiIn.gpu = state.gpu; uiIn.worst = state.worst; uiIn.res = dyn; uiIn.boost = phys.s.boost; ui.update(dt, uiIn);
   }
   function resize() { if (!post) return; const w = ui.width || host.clientWidth || innerWidth, h = ui.height || host.clientHeight || innerHeight; if (!w || !h) return; const d = Math.min(devicePixelRatio || 1, q.dpr) * dyn; cam.aspect = w / h; cam.updateProjectionMatrix(); if (garage) { garage.camera.aspect = w / h; garage.camera.updateProjectionMatrix(); } post.setSize(w, h, d); canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; }
-  // hold the frame rate: shrink the picture first, then step the quality down
-  let slow = 0, fast = 0, ema = 16;
-  function pace(ms) { ema = ema * .95 + ms * .05; state.fps = 1000 / ema; if (!auto || paused) return; if (ema > 21) { slow++; fast = 0; } else if (ema < 17.4) { fast++; slow = 0; } else slow = fast = 0; if (slow > 75) { slow = 0; if (dyn > .72) { dyn -= .1; resize(); } else { const o = ['low', 'medium', 'high', 'ultra'], i = o.indexOf(qName); if (i > 0) { qName = o[i - 1]; dyn = .9; applyQuality(); } } } if (fast > 900 && dyn < 1) { fast = 0; dyn = Math.min(1, dyn + .05); resize(); } }
+  // ---------- frame rate ----------
+  // Before the drive: draw everything once from both seats, so nothing has to be prepared mid-corner, then time real frames and pick the
+  // sharpest picture this phone can hold. During it, only small steps down, and rarely one back up.
+  const px = new Uint8Array(4), flushGPU = () => { const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+  const cost = () => { const a = []; frame(.016); flushGPU(); for (let i = 0; i < 4; i++) { const t = performance.now(); frame(.016); flushGPU(); a.push(performance.now() - t); if (a[0] > 400) break; } return a.sort((x, y) => x - y)[a.length >> 1]; };
+  async function warmUp() {
+    const was = state.camera, off = []; scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; off.push(o); } }); try { for (const c of was === 'cockpit' ? ['chase', 'cockpit'] : ['cockpit', was]) { setCam(c); frame(.016); flushGPU(); await tick(); if (dead) return; } } finally { for (const o of off) o.frustumCulled = true; }
+    if (!auto) { state.gpu = 0; return; } const beats = await new Promise(r => { const a = []; let p = 0; const f = t => { if (p) a.push(t - p); p = t; if (a.length < 9 && !dead) requestAnimationFrame(f); else r(a.sort((x, y) => x - y)[a.length >> 1]); }; requestAnimationFrame(f); setTimeout(() => r(16.7), 900); });
+    base = clamp(beats || 16.7, 8, 34); const budget = Math.max(base, 16.6) * .72; for (let i = 0; i < 5 && !dead; i++) { const c = state.gpu = cost(); if (c <= budget) break; if (c > 400) { qName = 'low'; dyn = .7; applyQuality(); break; } if (dyn > .74) dyn = Math.max(.7, dyn * clamp(Math.sqrt(budget / c), .74, .94)); else { if (c < budget * 1.3) break; const o = ['low', 'medium', 'high', 'ultra'], k = o.indexOf(qName); if (k < 1) { dyn = .6; resize(); break; } qName = o[k - 1]; dyn = .85; q = tuned(qName); } applyQuality(); await tick(); }
+  }
+  let slow = 0, fast = 0, ema = 16, base = 16.7, calm = 0, tried = 0, worstT = 0;
+  function pace(ms) {
+    ema = ema * .94 + ms * .06; state.fps = 1000 / ema; state.worst = Math.max(state.worst || 0, ms); if ((worstT += ms) > 4000) { worstT = 0; state.worst = ms; } if (paused) { calm = 0; slow = fast = 0; ema = base; return; } if ((calm += ms) < 1500 || !auto) return; // the first moments after a pause don't count
+    if (ema > Math.max(base * 1.22, 18.8)) { slow += ms; fast = 0; } else { slow = Math.max(0, slow - ms * 2); fast += ms; }
+    if (slow > 700) { slow = 0; calm = 600; if (tried === 1) tried = 2; if (dyn > .56) { dyn = Math.max(.55, dyn - (ema > Math.max(base, 16.7) * 1.8 ? .15 : .08)); resize(); } else if (ema > 27) { const o = ['low', 'medium', 'high', 'ultra'], i = o.indexOf(qName); if (i > 0) { qName = o[i - 1]; dyn = .8; applyQuality(); } } }
+    if (fast > 25000 && dyn < .98 && !tried) { fast = 0; tried = 1; dyn = Math.min(1, dyn + .06); resize(); } // one careful step up; if that was too much it goes back and stays
+  }
   let lastT = 0;
   function loop(t) { if (dead) return; raf = requestAnimationFrame(loop); const ms = Math.min(100, t - lastT || 16); lastT = t; if (state.loading) return; const dt = Math.min(.05, ms / 1000); step(dt); frame(dt); pace(ms); }
   function exit() { if (dead === true) return; dead = true; cancelAnimationFrame(raf); for (const f of stops) f(); audio?.stop(); if (garage) { try { closeGarage(); garage.dispose(); } catch (e) { console.warn(e); } } ui.dispose(); cabin?.dispose(); body?.dispose(); fx?.dispose(); world?.dispose(); post?.dispose(); sky?.dispose(); if (scene) disposeTree(scene); renderer?.dispose(); renderer?.forceContextLoss(); onExit?.(); }

@@ -272,7 +272,7 @@ function sim(P0) {
       if (over > .02 && err * sign(-beta) > 0) { const M = clamp(-err * P.Iz * 7 * aid.esc * over, -.32 * muG * P.m, .32 * muG * P.m) * con; mz += M; fu -= abs(M) * .55 * sign(u); s.esc = over > .15; }
     }
     // ---- body
-    const sm = tanh(u * 4); fu -= sm * rollF + .5 * RHO * P.cda * u * abs(u); fv -= .5 * RHO * P.area * 1.9 * v * abs(v) + tanh(v * 4) * rollF * .5; if (nitroK > .01) fu += P.m * (1.6 + 1.9 * s.surge) * nitroK * con; if (bellyF) { fu -= sign(u) * P.m * bellyF * 5; s.scrape = max(s.scrape, bellyF * .8); } if (wetN) fu -= u * abs(u) * P.m * .035 * wetN;
+    const sm = tanh(u * 4); fu -= sm * rollF + .5 * RHO * P.cda * u * abs(u); fv -= .5 * RHO * P.area * 1.9 * v * abs(v) + tanh(v * 4) * rollF * .5; if (nitroK > .01) fu += P.m * (3.4 + 2.6 * s.surge) * nitroK * con; if (bellyF) { fu -= sign(u) * P.m * bellyF * 5; s.scrape = max(s.scrape, bellyF * .8); } if (wetN) fu -= u * abs(u) * P.m * .035 * wetN;
     s.ax = fu / P.m; s.ay = fv / P.m; const r2 = r + mz / P.Iz * h, uc = s.vx + r * P.off * cYaw, wc = s.vz - r * P.off * sYaw; // centre of mass velocity, world
     const an = s.ax + gu, al = s.ay + gv, nx = uc + (an * sYaw + al * cYaw) * h, nz = wc + (an * cYaw - al * sYaw) * h; px0 = s.x; pz0 = s.z; const yaw0 = s.yaw;
     let cx = s.x + sYaw * P.off + nx * h * along, cz = s.z + cYaw * P.off + nz * h * along; s.yaw += r2 * h; s.yawRate = r2; const c2 = cos(s.yaw), s2 = sin(s.yaw);
