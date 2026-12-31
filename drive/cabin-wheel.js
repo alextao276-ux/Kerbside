@@ -22,7 +22,7 @@ export function buildWheel(B, spec, st) {
   // the last section column shares its place with the first; a hidden seam on the far side keeps shading clean
   if (retro) seg('deco', 0, 2 * PI, 112, { col: 'decoTint' });
   else if (lux) { for (const s of [1, -1]) seg('skin', s * .62, s * 2.18, 44, { col: 'rim' }); seg('deco', -.62, .62, 34, { col: 'decoTint' }); seg('deco', PI - .96, PI + .96, 48, { col: 'decoTint' }); }
-  else seg('skin', 0, 2 * PI, 88, { col: sport ? (u, v) => abs(atan2(sin(u * 2 * PI), cos(u * 2 * PI))) < .062 ? B.colors.accent : B.colors.rim : 'rim' });
+  else seg('skin', 0, 2 * PI, 88, { col: sport || B.colors.grips ? (u, v) => { const q = abs(atan2(sin(u * 2 * PI), cos(u * 2 * PI))); return q < .062 && sport ? B.colors.accent : B.colors.grips && q > .72 && q < 2.05 ? B.colors.grips : B.colors.rim; } : 'rim' });
   const ringAt = (a, w, e, slot, o) => B.grid(slot, 18, 2, (u, v) => rimP(a + (v - .5) * w / R, u * 2 * PI, v === .5 ? e : -.0004), o);
   if (retro) { for (let i = 0; i < 24; i++) { const a = i / 24 * 2 * PI + .06, p = rimP(a, PI / 2); B.lathe('metal', [[0, .0008], [.0016, .0005], [.0022, -.0005]], 8, { m: T(p[0], p[1], p[2]), col: 'chrome' }); } }
   else {

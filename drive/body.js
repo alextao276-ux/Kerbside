@@ -50,7 +50,7 @@ async function buildBody(rawSpec, custom, { quality = 'high' } = {}) {
   const inst = (g, m, n = 4, cast = true) => { const o = new THREE.InstancedMesh(g, m, n); o.castShadow = cast; o.receiveShadow = cast; o.frustumCulled = false; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(o); return o; };
   let rims, calF, calR, blur, tyres, rimKey = '';
   function buildWheels() {
-    rimKey = cur.rim; const rr = R * spec.look.rimSize, rim = rimGeometry(cur.rim, R, tw, rr, { classic: S.classic, lod: 1 }); for (const o of [rims, blur, calF, calR]) if (o) { root.remove(o); o.geometry.dispose(); o.dispose?.(); }
+    rimKey = cur.rim; const rr = R * spec.look.rimSize, rim = rimGeometry(cur.rim, R, tw, rr, { classic: S.classic, lod: 1, own: cur.rim === 'own' ? spec.look.wheel : null }); for (const o of [rims, blur, calF, calR]) if (o) { root.remove(o); o.geometry.dispose(); o.dispose?.(); }
     tyres ??= inst(tyreGeometry(R, tw, rr), mats.tyre); rims = inst(rim.geometry(), mats.trim); blur = inst(blurGeometry(rim, rr), mats.blur, 4, false); blur.renderOrder = 2; blur.visible = false;
     calF = inst(caliperGeometry(rim.disc, true).geometry(), mats.trim, 4); calR = null;
   }

@@ -18,6 +18,7 @@ export const angle = t => lerp(A0, A1, clamp(t, 0, 1.02));
 // Dials as laid out in metres on the cluster plane: x right, y up.
 export function analogPlan(spec) {
   if (spec.cabin.style === 'classic') return { w: .372, h: .134, dials: [{ k: 'fuel', x: -.150, y: -.012, r: .030 }, { k: 'rev', x: -.062, y: 0, r: .0565 }, { k: 'speed', x: .062, y: 0, r: .0565 }, { k: 'temp', x: .150, y: -.012, r: .030 }], lcd: null, individual: true };
+  if (spec.cabin.cluster === 'triple') return { w: .352, h: .140, dials: [{ k: 'rev', x: -.122, y: -.010, r: .0480 }, { k: 'speed', x: 0, y: .004, r: .0640 }, { k: 'fuel', x: .104, y: .020, r: .0290 }, { k: 'temp', x: .140, y: -.030, r: .0290 }], lcd: { x: 0, y: -.026, w: .046, h: .034 } };
   return { w: .316, h: .134, dials: [{ k: 'rev', x: -.091, y: -.005, r: .0555 }, { k: 'speed', x: .091, y: -.005, r: .0555 }], lcd: { x: 0, y: -.002, w: .058, h: .088 } };
 }
 export function analogCluster(spec, plan, aniso, accent) {

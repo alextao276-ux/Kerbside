@@ -71,8 +71,15 @@ export class Stream {
 }
 // Copy surface triangles from the half mesh into a stream, optionally pushed inward.
 export const tally = {}; const note = (k, o, n) => { tally[k] = (tally[k] || 0) + (o.t.length - n) / 3; };
-export function copyTris(m, tris, out, { depth = 0, ex, flip = false, along } = {}) {
-  const map = new Map(), id = i => { let v = map.get(i); if (v === undefined) { const p = m.pos(i), n = m.nor(i), d = typeof depth === 'function' ? depth(p, n) : depth, w = along || n; map.set(i, v = out.v([p[0] - w[0] * d, p[1] - w[1] * d, p[2] - w[2] * d], n, typeof ex === 'function' ? ex(p, n, i) : ex)); } return v; };
+// calm normals for a second-colour panel: averaged over the mesh itself, so its reflections flow like the painted skin's
+export function calm(m, tris, rounds = 3) {
+  const n = new Map(), get = i => { let v = n.get(i); if (!v) n.set(i, v = [0, 0, 0]); return v; }; for (let i = 0; i < tris.length; i += 3) { const [a, b, c] = [m.pos(tris[i]), m.pos(tris[i + 1]), m.pos(tris[i + 2])], f = V.cross(V.sub(b, a), V.sub(c, a)); for (let k = 0; k < 3; k++) { const v = get(tris[i + k]); v[0] += f[0]; v[1] += f[1]; v[2] += f[2]; } }
+  for (const [i, v] of n) { let u = V.norm(v); const o = m.nor(i); if (V.dot(u, o) < 0) u = u.map(c => -c); if (m.p[i * 3] < 1e-6) u[0] = 0; n.set(i, V.norm(u)); }
+  for (let r = 0; r < rounds; r++) { const s = new Map(); for (const [i, v] of n) s.set(i, v.map(c => c * 2)); for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) { const a = s.get(tris[i + k]); for (const q of [tris[i + (k + 1) % 3], tris[i + (k + 2) % 3]]) { const v = n.get(q); if (V.dot(v, n.get(tris[i + k])) > .75) { a[0] += v[0]; a[1] += v[1]; a[2] += v[2]; } } } for (const [i, v] of s) { if (m.p[i * 3] < 1e-6) v[0] = 0; n.set(i, V.norm(v)); } }
+  return n;
+}
+export function copyTris(m, tris, out, { depth = 0, ex, flip = false, along, nor } = {}) {
+  const map = new Map(), id = i => { let v = map.get(i); if (v === undefined) { const p = m.pos(i), n = nor?.get(i) || m.nor(i), d = typeof depth === 'function' ? depth(p, n) : depth, w = along || n; map.set(i, v = out.v([p[0] - w[0] * d, p[1] - w[1] * d, p[2] - w[2] * d], n, typeof ex === 'function' ? ex(p, n, i) : ex)); } return v; };
   const n0 = out.t.length;
   for (let i = 0; i < tris.length; i += 3) flip ? out.tri(id(tris[i]), id(tris[i + 2]), id(tris[i + 1])) : out.tri(id(tris[i]), id(tris[i + 1]), id(tris[i + 2])); note('copy ' + out.kind, out, n0);
 }

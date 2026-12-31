@@ -2,7 +2,7 @@
 // Big crowned panels meet through curvature-continuous blends, the way real theoretical surfaces are drawn, so nothing is a box or an extrusion.
 import { clamp, lerp, smooth } from './shared.js';
 import { layout, PLAIN } from './specs.js';
-import { relief, blueprint } from './body-details.js';
+import { relief, blueprint, mould } from './body-details.js';
 
 // C2 smooth max / min. k is about 1.25x the fillet radius at a right-angled corner.
 export const smax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * h * k / 6; };
@@ -87,7 +87,7 @@ export function createShape(spec, { simple = false } = {}) {
   const win = simple ? null : (k.details || []).find(q => q.t === 'window'), winLow = z => { if (!win) return null; const x = (zN - z) / L; let m = null; for (let i = 0; i < win.pts.length; i++) { const u = win.pts[i], v = win.pts[(i + 1) % win.pts.length]; if ((x - u[0]) * (x - v[0]) > 0 || Math.abs(u[0] - v[0]) < 1e-6) continue; const y = u[1] + (v[1] - u[1]) * (x - u[0]) / (v[0] - u[0]); m = m == null ? y : Math.min(m, y); } return m == null ? null : m * H - .016; };
   // fender / belt line: the height of the body side's top edge
   const cowlDrop = lerp(.035, .055, 1 - box), deckDrop = tray ? 0 : .035;
-  function edges() {
+  let edges = function () {
     const fend = S.haunch; fendF = Math.max(top0(zf) - .035 + fend, 2 * R + (style === 'super' ? .042 : .075) + S.archGap); const fendR = 2 * R + (style === 'super' ? .125 : .085) + S.archGap;
     const pts = [[edgeZ + .05, noseY - .045], ...(style === 'super' ? [[lerp(edgeZ + .05, zf, .5), lerp(noseY - .045, fendF, .64)]] : []), [zf, fendF], [l.cowl.z - .05, Math.min(l.cowl.y - cowlDrop, belt + .03)], [l.cowl.z - .75, winLow(l.cowl.z - .75) ?? belt]];
     const zb = Math.max(l.deck.z, zT + .25), r = boxTail ? belt + wedge * 1.6 : Math.min(deckEdge - deckDrop, belt + .13);
@@ -96,7 +96,11 @@ export function createShape(spec, { simple = false } = {}) {
     if (zb < zr - .15) pts.push([zb, r]);
     pts.push([zT + .06, boxTail ? r + .004 : tailY - .05]);
     edge = table(spline(pts.filter((q, i, a) => a.every((o, j) => j >= i || Math.abs(o[0] - q[0]) > .12))), zT - .3, zN + .3, 500);
-  }
+  };
+  // a wing line traced on the side view: how high the front wings or rear haunches stand beside the bonnet or deck
+  const fenders = simple ? [] : (k.details || []).filter(q => q.t === 'fender' && q.view === 'side').map(q => { const P = q.pts.map(([x, y]) => [zN - x * L, y * H]).sort((a, b) => a[0] - b[0]), f = P.length > 2 ? spline(P) : z => lerp(P[0][1], P[1][1], (z - P[0][0]) / (P[1][0] - P[0][0])); return { a: P[0][0], b: P[P.length - 1][0], f }; });
+  const pod = z => { let m = 0; for (const f of fenders) m = Math.max(m, smooth(f.a - .12, f.a + .10, z) * (1 - smooth(f.b - .10, f.b + .12, z))); return m; };
+  const edges0 = edges; edges = () => { edges0(); if (!fenders.length) return; const base = edge; edge = table(z => { let y = base(z); for (const f of fenders) { const w = smooth(f.a - .12, f.a + .10, z) * (1 - smooth(f.b - .10, f.b + .12, z)); if (w > 0) y = lerp(y, f.f(clamp(z, f.a, f.b)), w); } return y; }, zT - .3, zN + .3, 500); };
   lines(); edges();
 
   // ---- plan view
@@ -133,7 +137,7 @@ export function createShape(spec, { simple = false } = {}) {
   }
   const wellX = halfTyreOut - l.tyreW - .09;
   function topY(z, x) {
-    const s = clamp(x / (W2 - .10), 0, 1.25), s2 = s * s, c = top0(z), e = edge(z), up = clamp((e - c) / .06, 0, 1), q = lerp(s2 * .8 + s2 * s2 * .2, s2 * s2 * (1.5 - .5 * s2), up);
+    const s = clamp(x / (W2 - .10), 0, 1.25), s2 = s * s, c = top0(z), e = edge(z), up = clamp((e - c) / .06, 0, 1), fp = fenders.length ? pod(z) * up : 0, q0 = lerp(s2 * .8 + s2 * s2 * .2, s2 * s2 * (1.5 - .5 * s2), up), q = fp ? lerp(q0, smooth(.34, .80, s), fp) : q0;
     let y = c + (e - c) * q;
     if (z > l.cowl.z - .4) { // bonnet: power-dome creases running from the screen pillars to the grille
       const a = smooth(l.cowl.z - .1, l.cowl.z + .25, z) * (1 - smooth(edgeZ - .36, edgeZ - .03, z)), xc = lerp(.60, .42, clamp((z - l.cowl.z) / (edgeZ - l.cowl.z), 0, 1)) * W2 * 1.05;
@@ -143,7 +147,7 @@ export function createShape(spec, { simple = false } = {}) {
       if (classic) y += a * .016 * gauss(x, .16);
     }
     if (RL.top) y += RL.top(x, z);
-    if (side && x > wellX - .30) for (const za of arches) { const q = archR + (style === 'super' ? .068 : .066), dz = z - za; if (Math.abs(dz) > q + .16) continue; const w0 = q * .93, dome = R + (Math.abs(dz) < w0 ? Math.sqrt(q * q - dz * dz) : Math.sqrt(q * q - w0 * w0) - (Math.abs(dz) - w0) * 2.5) - .5 * (1 - smooth(wellX - .30, wellX - .05, x)); y = smax(y, dome, .07); } // the wing always clears its own wheel, which is what gives a low car its raised arches
+    if (side && x > wellX - .30) for (const za of arches) { if (fenders.length && fenders.some(f => za > f.a && za < f.b && f.f(za) > R + archR + .05)) continue; const q = archR + (style === 'super' ? .068 : .066), dz = z - za; if (Math.abs(dz) > q + .16) continue; const w0 = q * .93, dome = R + (Math.abs(dz) < w0 ? Math.sqrt(q * q - dz * dz) : Math.sqrt(q * q - w0 * w0) - (Math.abs(dz) - w0) * 2.5) - .5 * (1 - smooth(wellX - .30, wellX - .05, x)); y = smax(y, dome, .07); } // the wing always clears its own wheel, which is what gives a low car its raised arches
     return y;
   }
   const yB = lerp(.30, .36, box) * Math.min(H, 1.75) + (spec.style === 'ute' ? .06 : 0);
@@ -170,10 +174,13 @@ export function createShape(spec, { simple = false } = {}) {
   if (bp.front) { S.kc = lerp(.16, .10, box); S.kcR = S.kc * 1.15; }
   if (ft.noseRound != null && !bp.front) S.kc *= .8 + .6 * ft.noseRound; if (ft.noseRound != null) { S.kn *= .9 + 1.1 * ft.noseRound; }
   const ktF = table(spline([[zN, S.kn], [zN - S.lean - .25, S.kn * 1.25], [zf, S.ks * 1.5], [l.cowl.z, S.ks], [l.cowl.z - .7, .07], [Math.min(l.deck.z + .4, l.cowl.z - 1.2), .07], [zT + .05, S.kd]]), zT - .3, zN + .3, 300);
+  const MO = {}, moulds = simple ? [] : (k.details || []).filter(d => d.t === 'mould').map(d => mould(d, { W2, H, L, zN }));
   function lower(x, y, z) {
-    const a = x - sideX(z, y), b = (y - topY(z, x)), c = z - frontZ(x, y), r = rearZ(x, y) - z;
+    let b = y - topY(z, x), kb = ktF(z); for (const q of moulds) if (q.clip && z > q.z0 && z < q.z1 && x < q.x1 && q.at(x, z, MO)) { b = lerp(b, (y - MO.y) * MO.g, MO.m); kb = lerp(kb, .016, MO.m); }
+    const a = x - sideX(z, y), c = z - frontZ(x, y), r = rearZ(x, y) - z;
     let f = smax(a, z > 0 ? c : r, z > 0 ? S.kc : S.kcR || S.kc * .95);
-    f = smax(f, b, Math.max(.03, ktF(z)));
+    f = smax(f, b, Math.max(moulds.length ? .012 : .03, kb));
+    for (const q of moulds) if (!q.clip && z > q.z0 && z < q.z1 && x < q.x1 && q.at(x, z, MO)) { const k = MO.m * smooth(MO.y - MO.t, MO.y - MO.t * .4, y); if (k > 0) f = lerp(f, (y - MO.y) * MO.g, k); }
     return smax(f, under(z) - y, .055);
   }
 
@@ -183,8 +190,8 @@ export function createShape(spec, { simple = false } = {}) {
     return (z, y) => { const u = (z - a.z) * tz + (y - a.y) * ty, w = u / len; return (z - a.z) * nz + (y - a.y) * ny - 4 * bow * w * (1 - w); };
   };
   const rf = l.roofFront, rp = l.roofPeak, rr = l.roofRear, tall = clamp((H - 1.1) / .5, 0, 1);
-  const crown = lerp(.052, .034, box) * lerp(.8, 1, tall), halfBelt = l.halfBelt, halfRoof = l.halfRoof;
-  const tumble = lerp(.030, .014, box), kPillar = lerp(.075, .045, box), kRoofF = classic ? .14 : .085, kRoofR = boxTail ? lerp(.11, .06, box) : classic ? .20 : .13, kRail = lerp(.115, .075, box);
+  const bubble = side && l.halfBelt < W2 * .78 ? 1 : 0, crown = lerp(.052, .034, box) * lerp(.8, 1, tall) * (1 + 1.0 * bubble), halfBelt = l.halfBelt, halfRoof = l.halfRoof; if (bubble) S.wsSweep *= 1.75; // a narrow cockpit is a canopy, round in every direction
+  const tumble = lerp(.030, .014, box), kPillar = lerp(.075, .045, box) * (1 + 1.2 * bubble), kRoofF = classic ? .14 : .085 * (1 + .8 * bubble), kRoofR = boxTail ? lerp(.11, .06, box) : classic ? .20 : .13, kRail = lerp(.115, .075, box) * (1 + .9 * bubble);
   const sag = (a, b) => { const m = (a.z + b.z) / 2, g = (b.y - a.y) / (b.z - a.z); return (Uy(m) - (a.y + b.y) / 2) / Math.hypot(1, g); }, bowF = side ? clamp(sag(l.cowl, rf), .004, .09) : S.bow, bowR = side ? clamp(sag(l.deck, rr), -.02, .11) : boxTail ? .02 : .03;
   let ws, rg, roofC;
   function cab() {
@@ -239,5 +246,5 @@ export function createShape(spec, { simple = false } = {}) {
   const normal = (x, y, z, o = [0, 0, 0]) => { const e = .0015, a = f(x + e, y, z) - f(x - e, y, z), b = f(x, y + e, z) - f(x, y - e, z), c = f(x, y, z + e) - f(x, y, z - e), n = Math.hypot(a, b, c) || 1; o[0] = a / n; o[1] = b / n; o[2] = c / n; return o; };
   const plateY = tray ? tailY - .60 : classic ? yR - .02 : boxTail || style === 'super' || k.tails === 'bar' ? lerp(y0 + .16, tailY, boxTail ? .42 : .45) : lerp(y0, tailY, .66);
   const poleY = tray ? tailY - .25 : plateY + .11;
-  return { bp, win, winLow, tray, poleY, plateY, spec, l, S, f, lower, green, normal, height, halfW, faceZ, edge, top0, crease, under, sideX, glassX, topY, frontZ, rearZ, roofC: z => roofC(z), rail, ws, rg: () => rg, signSweep, archR, halfTyreOut, boxTail, classic, W2, H, L, zN, zT, zf, zr, R, y0, belt, noseY, hoodY, hoodZ, tailY, yB, yR, crown, halfBelt, halfRoof, zMid, edgeZ, kPillar, flare, doorW, box };
+  return { moulded: moulds.length > 0, sculpted: !simple && (moulds.length > 0 || fenders.length > 0 || (k.details || []).some(q => q.deep && q.t === 'indent')), bp, win, winLow, tray, poleY, plateY, spec, l, S, f, lower, green, normal, height, halfW, faceZ, edge, top0, crease, under, sideX, glassX, topY, frontZ, rearZ, roofC: z => roofC(z), rail, ws, rg: () => rg, signSweep, archR, halfTyreOut, boxTail, classic, W2, H, L, zN, zT, zf, zr, R, y0, belt, noseY, hoodY, hoodZ, tailY, yB, yR, crown, halfBelt, halfRoof, zMid, edgeZ, kPillar, flare, doorW, box };
 }

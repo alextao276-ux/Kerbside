@@ -5,22 +5,23 @@ import { clamp, lerp } from './shared.js';
 const TAU = Math.PI / 2;
 // Capsule ray cast: flat loops along the car, hemispherical ones wrapping the nose and tail, so mesh lines follow the bumpers round.
 export function shellGrid(S, { loops = 150, around = 62 } = {}) {
-  const { zN, zT, H } = S, yM = S.y0 + .44 * (S.belt - S.y0) + .02, za = zN - .52, zb = zT + (S.boxTail ? .62 : .5), yA = z => { const w = clamp((S.zr + .5 - z) / (S.zr + .5 - zb), 0, 1); return lerp(yM, S.poleY, w * w * (3 - 2 * w)); };
+  const core = S.moulded ? .5 * S.W2 : 0, qx = core ? .45 : 1; if (core && loops > 100) { loops = Math.round(loops * 1.45); around = Math.round(around * 1.55); } // a sculpted car is sampled from a wide core, so rays drop into valleys instead of skimming past them
+  const { zN, zT, H } = S, yM = S.y0 + (S.sculpted ? .26 : .44) * (S.belt - S.y0) + .02, za = zN - .52, zb = zT + (S.boxTail ? .62 : .5), yA = z => { const w = clamp((S.zr + .5 - z) / (S.zr + .5 - zb), 0, 1); return lerp(yM, S.sculpted ? Math.min(S.poleY, yM + .10) : S.poleY, w * w * (3 - 2 * w)); };
   // cap loops are scaled copies of the full section, so they run parallel to the bonnet and boot edges instead of crossing them
   let secF = null, secB = null; const NS = 180, sec = (t, a) => { const q = clamp((a + TAU) / Math.PI * NS, 0, NS - 1e-6), i = q | 0, f = q - i, g = k => t[Math.max(0, Math.min(NS, k))], p0 = g(i - 1), p1 = g(i), p2 = g(i + 1), p3 = g(i + 2); return p1 + .5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0))); };
   const dir = (s, a, o) => { // s: < 0 nose cap angle, 0..1 along, > 1 tail cap
     let z = s < 0 ? za : s > 1 ? zb : lerp(za, zb, s), ph = s < 0 ? -s : s > 1 ? 1 - s : 0;
     const c = Math.cos(ph) * (s < 0 && secF ? sec(secF, a) : s > 1 && secB ? sec(secB, a) : .5), e = Math.sin(ph) * .5, n = Math.hypot(c, e) || 1;
-    o[0] = z; o[1] = c / n * Math.cos(a); o[2] = c / n * Math.sin(a); o[3] = e / n; return o;
+    o[4] = core * Math.cos(ph) * Math.cos(a); o[0] = z; o[1] = c / n * Math.cos(a) * qx; o[2] = c / n * Math.sin(a); o[3] = e / n; return o;
   };
-  const o = [0, 0, 0, 0], cast = (s, a, near = 0) => { // distance along the ray to the outermost crossing (marching out from the axis)
-    dir(s, a, o); const y = yA(o[0]), g = t => S.f(o[1] * t, y + o[2] * t, o[0] + o[3] * t); let lo, hi;
+  const o = [0, 0, 0, 0, 0], cast = (s, a, near = 0) => { // distance along the ray to the outermost crossing (marching out from the axis)
+    dir(s, a, o); const y = yA(o[0]), g = t => S.f(o[4] + o[1] * t, y + o[2] * t, o[0] + o[3] * t); let lo, hi;
     if (near) { lo = near - .012; hi = near + .012; let i = 0; while (g(lo) > 0 && i++ < 12) { hi = lo; lo -= .03; } i = 0; while (g(hi) < 0 && i++ < 12) { lo = hi; hi += .03; } }
     else { lo = .08; hi = lo; let v = g(lo); for (let i = 0; i < 120; i++) { hi = lo + clamp(-v * .75, .012, .16); v = g(hi); if (v > 0) break; lo = hi; } }
     let a0 = g(lo), b0 = g(hi); for (let i = 0; i < 14 && hi - lo > 1e-6; i++) { let m = i % 3 === 2 ? (lo + hi) / 2 : lo - a0 * (hi - lo) / (b0 - a0); if (!(m > lo && m < hi)) m = (lo + hi) / 2; const v = g(m); if (v < 0) { lo = m; a0 = v; } else { hi = m; b0 = v; } if (Math.abs(v) < 2e-7) { lo = hi = m; break; } }
     return (lo + hi) / 2;
   };
-  const at = (s, a, t) => { dir(s, a, o); return [o[1] * t, yA(o[0]) + o[2] * t, o[0] + o[3] * t]; };
+  const at = (s, a, t) => { dir(s, a, o); return [o[4] + o[1] * t, yA(o[0]) + o[2] * t, o[0] + o[3] * t]; };
   const section = s => { const t = Array.from({ length: NS + 1 }, (_, i) => cast(s, -TAU + Math.PI * i / NS)); for (let k = 0; k < 4; k++) for (let i = 1; i < NS; i++) t[i] = (t[i - 1] + 2 * t[i] + t[i + 1]) / 4; return t; };
   { const a = section(0), b = section(1); secF = a; secB = b; }
   // 1. place the loops: equal arc length measured on several rays, denser where the surface bends

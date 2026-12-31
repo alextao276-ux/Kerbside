@@ -9,7 +9,7 @@ const { max, min, hypot, PI, cos } = Math;
 // The sheet, as a function of s (-1..1, car left positive) and t (0 cowl .. 1 roof front). Bowed forward in the middle.
 export function sheet(l) {
   const a = l.cowl, b = l.roofFront, dz = b.z - a.z, dy = b.y - a.y, L = hypot(dz, dy), nz = -dy / L, ny = dz / L, W0 = l.halfBelt - .045, W1 = l.halfRoof - .02, OFF = .022;
-  const P = (s, t) => { const bow = lerp(.16, .085, t) * s * s; return [s * lerp(W0, W1, t), lerp(a.y, b.y, t) + ny * OFF - bow * .10, lerp(a.z, b.z, t) + nz * OFF - bow]; };
+  const P = (s, t) => { const bow = (lerp(.16, .085, t) + .11 * (l.bubble || 0)) * s * s; return [s * lerp(W0, W1, t), lerp(a.y, b.y, t) + ny * OFF - bow * .10, lerp(a.z, b.z, t) + nz * OFF - bow]; };
   return { P, L, W0, W1, n: [0, ny, nz], up: [0, dy / L, dz / L] };
 }
 export function wiperPlan(l, S) {
