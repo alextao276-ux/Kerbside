@@ -375,7 +375,7 @@ vec3 lamps(vec3 w){vec3 r=w-uCarPos-uCarFwd*1.6-vec3(0,.65,0);float l=length(r);
     // lightning
     if (goal === W.storm && cur.lamps > .5 && (stormT -= dt) < 0) { flash(); stormT = 3 + R() * 9; }
     let fl = 0; if (flash.age < 3) { flash.age += dt; for (const [t, s, l] of pulses) if (flash.age > t) fl += s * Math.exp(-(flash.age - t) / l); } state.lightning = fl = fl < .004 ? 0 : Math.min(fl, 1.4); D.uFlash.value = fl;
-    const dark = state.night > .5; scene.environmentIntensity = 1 + fl * (dark ? 9 : 3.2);
+    const dark = state.night > .5; scene.environmentIntensity = lerp(1.42, 1, smooth(0, .6, state.night)) + fl * (dark ? 9 : 3.2);
     if (fl > .05 && state.sunVisible < .2) { sun.intensity = fl * (dark ? 1.6 : 3.2); sun.color.setRGB(.72, .82, 1); } else { sun.intensity = base.i; sun.color.copy(base.c); }
     U.uSunColor.value.copy(sun.color).multiplyScalar(sun.intensity);
     placeSun(camera, carP); if (!sky.shadowsByPost) renderer.shadowMap.needsUpdate = true;

@@ -5,7 +5,7 @@ import { createXray } from './xray.js';
 import { cleanSpec, layout, defaultCustom, withCustom, structKey, startKind, EXAMPLES } from './specs.js';
 import { defaultSettings, QUALITY, WEATHERS, CAMERAS } from './settings.js';
 import { createSky } from './sky.js';
-import { createPost } from './post.js';
+import { createPost, crispTextures } from './post.js';
 import { createWorld } from './world.js';
 import { createBody, createTrafficCar, bodyFromGLB } from './body.js';
 import { createCabin } from './cabin.js';
@@ -32,7 +32,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   const say = async (f, t) => { ui.setLoading?.(f, t); await tick(); if (dead) throw { code: 'cancelled' }; };
   async function boot() {
     await say(.02, 'Starting the engine room');
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false }); crispTextures(renderer.getContext());
     renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.shadowMap.enabled = settings.shadows; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!dead) { pause(true); ui.error?.('Your phone ran short of graphics memory. Try again on a lower quality.', () => action('exit')); } });
     scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(settings.fov, 2, .06, 9000); scene.add(cam);
@@ -201,15 +201,15 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   const hideRefl = [], pinfo = { dt: 0, car: { speed: 0, nitro: 0, cockpit: false }, sky: null };
   function frame(dt) {
     renderer.info.reset();
-    if (state.garage === 'room') { gview.orbit = orbit.g || 0; U.uStreet.value.x = 0; garage.update(dt, gview); pinfo.dt = dt; pinfo.car.speed = pinfo.car.nitro = 0; pinfo.car.cockpit = false; pinfo.sky = garage.sky; post.render(garage.scene, garage.camera, pinfo); uiIn.s = phys.s; ui.update(dt, uiIn); return; } moveCam(dt); sky.update(dt, cam, body.root.position); world.update(paused ? 0 : dt, cam, carInfo());
+    if (state.garage === 'room') { gview.orbit = orbit.g || 0; U.uStreet.value.x = 0; garage.update(dt, gview); pinfo.dt = dt; pinfo.car.speed = pinfo.car.nitro = 0; pinfo.car.cockpit = false; pinfo.car.mat = body.root.matrixWorld; pinfo.sky = garage.sky; post.render(garage.scene, garage.camera, pinfo); uiIn.s = phys.s; ui.update(dt, uiIn); return; } moveCam(dt); sky.update(dt, cam, body.root.position); world.update(paused ? 0 : dt, cam, carInfo());
     const inside = state.camera === 'cockpit' && !state.garage; if (settings.reflections) { hideRefl.length = 0; hideRefl.push(cabin.root, fx.mesh, fx.skids); world.beforeRender(cam, hideRefl); } else U.uReflOn.value = 0;
     if (inside) cabin.renderMirror?.(renderer, scene, body.root);
-    pinfo.dt = dt; pinfo.car.speed = phys.s.speed; pinfo.car.nitro = phys.s.nitroOn ? 1 : 0; pinfo.car.cockpit = inside; pinfo.sky = sky; post.render(scene, cam, pinfo); fx.clearRanges();
+    pinfo.dt = dt; pinfo.car.speed = phys.s.speed; pinfo.car.nitro = phys.s.nitroOn ? 1 : 0; pinfo.car.cockpit = inside; pinfo.car.mat = body.root.matrixWorld; pinfo.sky = sky; post.render(scene, cam, pinfo); fx.clearRanges();
     if (sky.flash.id !== state.bolt) { state.bolt = sky.flash.id; if (!paused && state.bolt) audio.thunder(sky.flash.delay, sky.flash.strength); }
     const cover = uiIn.near && world.track.cover ? world.track.cover(uiIn.near.s) : 0; scene.environmentIntensity = 1 - .75 * cover; audIn.cockpit = inside; audIn.rain = sky.state.rain * (1 - cover); audIn.wind = U.uWind.value.length(); audIn.surfaceType = wp[2].type; audIn.night = sky.state.night; audIn.place = settings.map === 'roam' ? (world.urban?.(phys.s.x, phys.s.z) > .5 ? 'city' : 'nature') : settings.map === 'city' || settings.map === 'coast' ? settings.map : 'nature'; audIn.traffic = world.traffic?.list; if (!paused && !state.mute) try { audio.update(dt, phys.s, audIn); } catch (e) { state.mute = true; console.error(e); } // a sound fault must never take the controls with it
     uiIn.s = phys.s; uiIn.near = world.track.near(phys.s.x, phys.s.z, hint); uiIn.camera = state.camera; uiIn.engine = state.engine; uiIn.weather = settings.weather; uiIn.time = settings.time; uiIn.fps = state.fps; uiIn.traffic = world.traffic?.list; uiIn.quality = qName; uiIn.gpu = state.gpu; uiIn.worst = state.worst; uiIn.res = dyn; uiIn.boost = phys.s.boost; ui.update(dt, uiIn);
   }
-  function resize() { if (!post) return; const w = ui.width || host.clientWidth || innerWidth, h = ui.height || host.clientHeight || innerHeight; if (!w || !h) return; const d = Math.min(devicePixelRatio || 1, q.dpr) * dyn; cam.aspect = w / h; cam.updateProjectionMatrix(); if (garage) { garage.camera.aspect = w / h; garage.camera.updateProjectionMatrix(); } post.setSize(w, h, d); canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; }
+  function resize() { if (!post) return; const w = ui.width || host.clientWidth || innerWidth, h = ui.height || host.clientHeight || innerHeight; if (!w || !h) return; const d = Math.min(devicePixelRatio || 1, q.dpr) * dyn; cam.aspect = w / h; cam.updateProjectionMatrix(); if (garage) { garage.camera.aspect = w / h; garage.camera.updateProjectionMatrix(); } post.setSize(w, h, d, Math.min(devicePixelRatio || 1, q.out)); canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; }
   // ---------- frame rate ----------
   // Before the drive: draw everything once from both seats, so nothing has to be prepared mid-corner, then time real frames and pick the
   // sharpest picture this phone can hold. During it, only small steps down, and rarely one back up.
@@ -218,14 +218,14 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   async function warmUp() {
     const was = state.camera, off = []; scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; off.push(o); } }); try { for (const c of was === 'cockpit' ? ['chase', 'cockpit'] : ['cockpit', was]) { setCam(c); frame(.016); flushGPU(); await tick(); if (dead) return; } } finally { for (const o of off) o.frustumCulled = true; }
     if (!auto) { state.gpu = 0; return; } const beats = await new Promise(r => { const a = []; let p = 0; const f = t => { if (p) a.push(t - p); p = t; if (a.length < 9 && !dead) requestAnimationFrame(f); else r(a.sort((x, y) => x - y)[a.length >> 1]); }; requestAnimationFrame(f); setTimeout(() => r(16.7), 900); });
-    base = clamp(beats || 16.7, 8, 34); const budget = Math.max(base, 16.6) * .72; for (let i = 0; i < 5 && !dead; i++) { const c = state.gpu = cost(); if (c <= budget) break; if (c > 400) { qName = 'low'; dyn = .7; applyQuality(); break; } if (dyn > .74) dyn = Math.max(.7, dyn * clamp(Math.sqrt(budget / c), .74, .94)); else { if (c < budget * 1.3) break; const o = ['low', 'medium', 'high', 'ultra'], k = o.indexOf(qName); if (k < 1) { dyn = .6; resize(); break; } qName = o[k - 1]; dyn = .85; q = tuned(qName); } applyQuality(); await tick(); }
+    base = clamp(beats || 16.7, 8, 34); const budget = Math.max(base, 16.6) * .82; for (let i = 0; i < 5 && !dead; i++) { const c = state.gpu = cost(); if (c <= budget) { if (c < budget * .6 && !i) { top = dyn = clamp(Math.sqrt(budget * .8 / c), 1, 1.35); resize(); await tick(); } break; } if (c > 400) { qName = 'low'; dyn = .7; applyQuality(); break; } if (dyn > .66) dyn = Math.max(.64, dyn * clamp(Math.sqrt(budget / c), .74, .94)); else { if (c < budget * 1.35) break; const o = ['low', 'medium', 'high', 'ultra'], k = o.indexOf(qName); if (k < 1) { dyn = .6; resize(); break; } qName = o[k - 1]; dyn = .85; q = tuned(qName); } applyQuality(); await tick(); }
   }
-  let slow = 0, fast = 0, ema = 16, base = 16.7, calm = 0, tried = 0, worstT = 0;
+  let slow = 0, fast = 0, ema = 16, base = 16.7, calm = 0, tried = 0, worstT = 0, top = 1;
   function pace(ms) {
     ema = ema * .94 + ms * .06; state.fps = 1000 / ema; state.worst = Math.max(state.worst || 0, ms); if ((worstT += ms) > 4000) { worstT = 0; state.worst = ms; } if (paused) { calm = 0; slow = fast = 0; ema = base; return; } if ((calm += ms) < 1500 || !auto) return; // the first moments after a pause don't count
     if (ema > Math.max(base * 1.22, 18.8)) { slow += ms; fast = 0; } else { slow = Math.max(0, slow - ms * 2); fast += ms; }
-    if (slow > 700) { slow = 0; calm = 600; if (tried === 1) tried = 2; if (dyn > .56) { dyn = Math.max(.55, dyn - (ema > Math.max(base, 16.7) * 1.8 ? .15 : .08)); resize(); } else if (ema > 27) { const o = ['low', 'medium', 'high', 'ultra'], i = o.indexOf(qName); if (i > 0) { qName = o[i - 1]; dyn = .8; applyQuality(); } } }
-    if (fast > 25000 && dyn < .98 && !tried) { fast = 0; tried = 1; dyn = Math.min(1, dyn + .06); resize(); } // one careful step up; if that was too much it goes back and stays
+    if (slow > 700) { slow = 0; calm = 600; if (tried === 1) tried = 2; if (dyn > .6) { dyn = Math.max(.6, dyn - (ema > Math.max(base, 16.7) * 1.8 ? .15 : .08)); resize(); } else if (ema > 29) { const o = ['low', 'medium', 'high', 'ultra'], i = o.indexOf(qName); if (i > 0) { qName = o[i - 1]; dyn = .8; applyQuality(); } } }
+    if (fast > 20000 && dyn < top - .02 && !tried) { fast = 0; tried = 1; dyn = Math.min(top, dyn + .08); resize(); } // one careful step up; if that was too much it goes back and stays
   }
   let lastT = 0;
   function loop(t) { if (dead) return; raf = requestAnimationFrame(loop); const ms = Math.min(100, t - lastT || 16); lastT = t; if (state.loading) return; const dt = Math.min(.05, ms / 1000); step(dt); frame(dt); pace(ms); }
@@ -236,7 +236,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   { let px = 0, py = 0, id = null; on(canvas, 'pointerdown', e => { if (!state.garage && !xr) return; id = e.pointerId; px = e.clientX; py = e.clientY; orbit.hold = true; }); on(canvas, 'pointermove', e => { if (e.pointerId !== id) return; const a = ui.toLocal(px, py), b = ui.toLocal(e.clientX, e.clientY), r = [b[0] - a[0], b[1] - a[1]]; xo += r[0] * .008; orbit.a -= r[0] * .008; orbit.g = (orbit.g || 0) - r[0] * .008; orbit.h = clamp(orbit.h + r[1] * .005, .02, 1.1); px = e.clientX; py = e.clientY; }); on(window, 'pointerup', e => { if (e.pointerId === id) { id = null; orbit.hold = false; } }); }
   await boot(); if (dead) return null;
   raf = requestAnimationFrame(t => { lastT = t; loop(t); });
-  const api = { exit, action, get stats() { return { fps: state.fps, quality: qName, dyn, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, ...phys.s }; }, _: { get phys() { return phys; }, get world() { return world; }, get sky() { return sky; }, get body() { return body; }, get cabin() { return cabin; }, ui, cam, scene, renderer, setSettings, setCustom, setCam, step, frame, state, stopLoop() { cancelAnimationFrame(raf); dead = 'held'; }, resize, post } };
+  const api = { exit, action, get stats() { return { fps: state.fps, quality: qName, dyn, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, ...phys.s }; }, _: { get phys() { return phys; }, get post() { return post; }, get world() { return world; }, get sky() { return sky; }, get body() { return body; }, get cabin() { return cabin; }, ui, cam, scene, renderer, setSettings, setCustom, setCam, step, frame, state, stopLoop() { cancelAnimationFrame(raf); dead = 'held'; }, resize, post } };
   return api;
 }
 export { EXAMPLES, cleanSpec, defaultCustom, defaultSettings };

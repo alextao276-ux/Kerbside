@@ -105,24 +105,49 @@ void main(){vec2 uv=vUv;float wet=0.;if(uLens>0.){vec3 d=drops(uv,uLens);uv=clam
 const OUT = HEAD + /* glsl */`uniform sampler2D tA;uniform vec2 uPx;uniform float uGrain,uFringe,uSharp,uT;float L(vec3 c){return dot(c,vec3(.299,.587,.114));}
 void main(){vec3 m=texture2D(tA,vUv).rgb;vec3 a=texture2D(tA,vUv+uPx*vec2(-.5,-.5)).rgb,b=texture2D(tA,vUv+uPx*vec2(.5,-.5)).rgb,c=texture2D(tA,vUv+uPx*vec2(-.5,.5)).rgb,d=texture2D(tA,vUv+uPx*vec2(.5,.5)).rgb;
  float la=L(a),lb=L(b),lc=L(c),ld=L(d),lm=L(m),mn=min(lm,min(min(la,lb),min(lc,ld))),mx=max(lm,max(max(la,lb),max(lc,ld)));vec3 o=m;
+
+#ifdef TAA
+ // sharpen only as far as the neighbours allow, so edges stay clean
+ vec3 n=texture2D(tA,vUv+vec2(0.,uPx.y)).rgb,e=texture2D(tA,vUv+vec2(uPx.x,0.)).rgb,s=texture2D(tA,vUv-vec2(0.,uPx.y)).rgb,w=texture2D(tA,vUv-vec2(uPx.x,0.)).rgb,lo=min(min(n,e),min(s,w)),hi=max(max(n,e),max(s,w));
+ vec3 hl=min(lo,m)/(4.*hi+1e-3),hh=(1.-max(hi,m))/(4.*lo-4.-1e-3),lb3=max(-hl,hh);float kk=max(-.1875,min(max(lb3.r,max(lb3.g,lb3.b)),0.))*uSharp;o=(m+kk*(n+e+s+w))/(1.+4.*kk);
+#else
  if(mx-mn>max(.035,mx*.1)){vec2 r=vec2(-((la+lb)-(lc+ld)),(la+lc)-(lb+ld));float k=1./(min(abs(r.x),abs(r.y))+max((la+lb+lc+ld)*.03125,.0078));r=clamp(r*k,-6.,6.)*uPx;
   vec3 A=.5*(texture2D(tA,vUv-r*.16667).rgb+texture2D(tA,vUv+r*.16667).rgb),B=A*.5+.25*(texture2D(tA,vUv-r*.5).rgb+texture2D(tA,vUv+r*.5).rgb);float lB=L(B);o=lB<mn||lB>mx?A:B;}
  else o=max(m+(m-(a+b+c+d)*.25)*uSharp,0.);
+#endif
  if(uFringe>0.){vec2 f=(vUv-.5);f*=dot(f,f)*uFringe;o.r+=texture2D(tA,vUv+f).r-m.r;o.b+=texture2D(tA,vUv-f).b-m.b;}
  if(uGrain>0.){vec2 g=gl_FragCoord.xy;float n=fract(sin(dot(g+vec2(uT*37.,uT*17.),vec2(12.9898,78.233)))*43758.5453)+fract(sin(dot(g+vec2(uT*11.,uT*53.),vec2(39.3468,11.135)))*24634.6345)-1.;o+=n*uGrain*.055*(1.-.55*L(o));}
  gl_FragColor=vec4(clamp(o,0.,1.),1.);}`;
 
+/* temporal upscaling: every frame is drawn a fraction of a pixel aside and added to what is already known, so the finished picture carries
+   several times the detail that was drawn. History is followed through the world (and with the car, for the car), then held inside the range of
+   what is really there now, so nothing trails. */
+const TAA = HEAD + /* glsl */`uniform sampler2D tC,tD,tM,tP;uniform vec2 uIn,uOut,uJ,uR;uniform mat4 uRe,uReC;uniform float uNew;
+vec3 Y(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}vec3 R(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
+vec3 hist(vec2 u){vec2 p=u/uOut,c=floor(p-.5)+.5,f=p-c,w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2,a=(c-1.)*uOut,b=(c+w2/w)*uOut,d=(c+2.)*uOut;
+ vec4 s=vec4(texture2D(tP,vec2(b.x,a.y)).rgb,1.)*w.x*w0.y+vec4(texture2D(tP,vec2(a.x,b.y)).rgb,1.)*w0.x*w.y+vec4(texture2D(tP,b).rgb,1.)*w.x*w.y+vec4(texture2D(tP,vec2(d.x,b.y)).rgb,1.)*w3.x*w.y+vec4(texture2D(tP,vec2(b.x,d.y)).rgb,1.)*w.x*w3.y;return max(s.rgb/s.a,0.);}
+void main(){vec2 s=(vUv-uJ)/uIn,t=floor(s)+.5,f=s-t;vec3 c=vec3(0.),m=vec3(0.),v=vec3(0.),lo=vec3(9.),hi=vec3(-9.);float W=0.,near=1.;vec2 nu=t*uIn;
+ for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 o=vec2(float(x),float(y)),p=(t+o)*uIn;vec3 k=Y(texture2D(tC,p).rgb);vec2 d=(o-f)*uR;float w=exp(-1.9*dot(d,d));c+=k*w;W+=w;m+=k;v+=k*k;lo=min(lo,k);hi=max(hi,k);float z=texture2D(tD,p).r;if(z<near){near=z;nu=p;}}
+ c/=max(W,1e-5);m/=9.;v=sqrt(max(v/9.-m*m,0.));bool own=texture2D(tM,nu).a<.5;vec4 q=(own?uReC:uRe)*vec4(vUv*2.-1.,near*2.-1.,1.);vec2 h=q.xy/q.w*.5+.5;
+ if(uNew>.5||q.w<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.){gl_FragColor=vec4(R(c),1.);return;}
+ float mv=length((h-vUv)/uOut),g=own?.9:mix(1.5,1.,min(1.,mv*.12));lo=max(lo,m-v*g);hi=min(hi,m+v*g);vec3 p=Y(hist(h)),e=(hi+lo)*.5,x=(hi-lo)*.5+.004,r=p-e,a=abs(r/x);float n=max(a.x,max(a.y,a.z));if(n>1.)p=e+r/n;
+ float k=exp(-1.9*dot(f*uR,f*uR)),al=mix(.055,.17,min(1.,mv*.06))*max(k,.18)*(own?2.2:1.25),wc=al/(1.+c.x),wp=(1.-al)/(1.+p.x);gl_FragColor=vec4(R((c*wc+p*wp)/(wc+wp)),1.);}`;
+
 // gain (before the film curve), shadow tint, highlight tint, saturation, contrast, mono, exposure bias
 const GRADES = {
-  cinema: [[1.05, 1, .945], [-.034, .016, .058], [.052, .016, -.05], 1.13, .3, 0, 1.03],
+  cinema: [[1.025, 1, .972], [-.008, .004, .012], [.024, .010, -.020], 1.02, .12, 0, 1.10],
   neon: [[.98, .97, 1.12], [.012, -.014, .075], [.05, -.012, .05], 1.3, .34, 0, 1.04],
-  natural: [[1, 1, 1], [0, .002, .008], [.006, .002, -.006], 1.08, .1, 0, 1],
+  natural: [[1, 1, 1], [0, .001, .003], [.004, .002, -.004], 1, .05, 0, 1.08],
   film: [[1.03, 1, .95], [-.03, .035, .06], [.05, .02, -.05], .96, .3, 0, 1.03],
   cool: [[.93, 1, 1.11], [-.02, .01, .06], [-.02, .005, .03], .95, .18, 0, 1],
   warm: [[1.12, 1, .86], [.03, .006, -.02], [.06, .02, -.06], 1.1, .14, 0, 1],
   mono: [[1.05, 1, .92], [0, 0, 0], [.012, .004, -.012], 1, .38, 1, 1.05],
 };
 
+// Upscaled frames need textures as crisp as the final picture, not the smaller one being drawn: read one step finer everywhere.
+export function crispTextures(gl, bias = -.7) {
+  const src = gl.shaderSource.bind(gl); gl.shaderSource = (sh, s) => src(sh, s.includes('#define varying in\n') && s.includes('#define texture2D texture\n') && /precision highp sampler2D;/.test(s) ? s.replace('#define texture2D texture\n', '#define texture2D kbTex\n').replace(/(?:\s*precision highp \w+;){4,}/, m => `${m}\nvec4 kbTex(sampler2D t,vec2 u){return texture(t,u,${bias.toFixed(2)});}\nvec4 kbTex(sampler2D t,vec2 u,float b){return texture(t,u,b+(${bias.toFixed(2)}));}\n`) : s);
+}
 export function createPost(renderer) {
   const HF = THREE.HalfFloatType, LIN = THREE.LinearFilter, V2 = () => ({ value: new THREE.Vector2() }), V3 = () => ({ value: new THREE.Vector3() }), F = (v = 0) => ({ value: v }), M4 = () => ({ value: new THREE.Matrix4() });
   renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
@@ -140,42 +165,47 @@ export function createPost(renderer) {
   const down = mat(DOWN, { tA: F(null), uPx: V2(), uFirst: F(), tE, uBias: bias }, COMP_VS);
   const ups = mat(UPS, { tA: F(null), uPx: V2(), uK: F(1) }, VS, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
   const expo = mat(EXPO, { tH, tP: F(null), uDt: F(), uJit: F() });
-  const comp = mat(COMP, { tH, tD, tA, tB: F(black), tE, uBias: bias, uRe: M4(), uPxH: pxH, uNF: nf, uAsp: V2(), uShut: F(), uBloom: F(), uLens: F(), uNitro: F(), uTime: F(), uVig: F(1), uSat: F(1), uCon: F(0), uMono: F(0), uStreak: F(0), uShaft: V3(), uBeam: V3(), uGain: V3(), uShad: V3(), uHigh: V3() }, COMP_VS);
+  const comp = mat(COMP, { tH, tD, tA, tB: F(black), tE, uBias: bias, uRe: M4(), uPxH: pxH, uNF: nf, uAsp: V2(), uShut: F(), uBloom: F(), uLens: F(), uNitro: F(), uTime: F(), uVig: F(.42), uSat: F(1), uCon: F(0), uMono: F(0), uStreak: F(0), uShaft: V3(), uBeam: V3(), uGain: V3(), uShad: V3(), uHigh: V3() }, COMP_VS);
   const out = mat(OUT, { tA: F(null), uPx: px, uGrain: F(), uFringe: F(), uSharp: F(.35), uT: F() });
 
+  const taa = mat(TAA, { tC: F(null), tD, tM: tH, tP: F(null), uIn: px, uOut: V2(), uJ: V2(), uR: V2(), uRe: M4(), uReC: M4(), uNew: F(1) }), pxO = V2(); let hs = [], hsI = 0, OW = 0, OH = 0, fresh = true, outD = 0;
+  const HAL = Array.from({ length: 16 }, (_, i) => [2, 3].map(b => { let f = 1, r = 0, k = i + 1; while (k > 0) { f /= b; r += f * (k % b); k = Math.floor(k / b); } return r - .5; }));
+  const useT = () => !!(q.taa && set_.taa !== false);
   let W = 0, H = 0, dpr = 1, q = { msaa: 4, ao: true, blurTaps: 9, dpr: 1.75 }, set_ = { scale: 1, shadows: true, ao: true, bloom: true, motionBlur: .5, volumetric: true, grain: .25, grade: 'natural' };
   let hdr, ldr, a1, a2, bl = [], ex = [], exI = 0, w = 0, h = 0, dirty = true, reset = true, warm = 0;
   const rt = (x, y, o) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(x)), Math.max(1, Math.round(y)), { type: HF, depthBuffer: false, generateMipmaps: false, minFilter: LIN, magFilter: LIN, ...o });
   const drop = () => { hdr?.depthTexture?.dispose(); for (const t of [hdr, ldr, a1, a2, ...bl]) t?.dispose(); hdr = ldr = a1 = a2 = null; bl = []; tA.value = black; comp.uniforms.tB.value = black; };
   const def = (m, k, v) => { const on = v !== false && v != null; if (on ? m.defines[k] !== v : k in m.defines) { if (on) m.defines[k] = v; else delete m.defines[k]; m.needsUpdate = true; } };
-  comp.defines = {}; half.defines = {};
+  comp.defines = {}; half.defines = {}; out.defines = {};
   const useAO = () => !!(q.ao && set_.ao), useVol = () => !!set_.volumetric;
 
   function build() {
     dirty = false; drop(); if (!W) { const s = renderer.getSize(new THREE.Vector2()); W = s.x; H = s.y; dpr = renderer.getPixelRatio(); }
-    const pr = Math.min(dpr, q.dpr || 2); renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
+    const T = useT(), pr = Math.min(dpr, T ? Math.max(q.dpr || 2, outD) : q.dpr || 2), po = T ? Math.max(pr, outD || pr) : pr; if (renderer.getPixelRatio() !== po) renderer.setPixelRatio(po); { const z = renderer.getSize(new THREE.Vector2()); if (z.x !== W || z.y !== H) renderer.setSize(W, H, false); }
     w = Math.max(2, Math.round(W * pr * clamp(set_.scale || 1, .4, 1.5) / 2) * 2); h = Math.max(2, Math.round(H * pr * clamp(set_.scale || 1, .4, 1.5) / 2) * 2);
-    hdr = rt(w, h, { depthBuffer: true, samples: Math.min(q.msaa || 0, renderer.capabilities.maxSamples) }); hdr.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); hdr.texture.name = 'hdr';
+    hdr = rt(w, h, { depthBuffer: true, samples: T ? 0 : Math.min(q.msaa || 0, renderer.capabilities.maxSamples) }); hdr.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); hdr.texture.name = 'hdr';
     ldr = rt(w, h, { type: THREE.UnsignedByteType }); tH.value = hdr.texture; tD.value = hdr.depthTexture;
+    { const x = T ? Math.round(W * po) : 0, y = T ? Math.round(H * po) : 0; if (x !== OW || y !== OH) { for (const t of hs) t.dispose(); hs = x ? [0, 1].map(() => rt(x, y)) : []; OW = x; OH = y; fresh = true; } taa.uniforms.uOut.value.set(1 / (x || 1), 1 / (y || 1)); taa.uniforms.uR.value.set((x || w) / w, (y || h) / h); pxO.value.set(1 / (x || w), 1 / (y || h)); out.uniforms.uPx.value = T ? pxO.value : px.value; out.uniforms.uSharp.value = T ? .6 : .35; def(out, 'TAA', T ? 1 : false); }
     if (useAO() || useVol()) { a1 = rt(w / 2, h / 2); a2 = rt(w / 2, h / 2); }
     if (set_.bloom) for (let i = 1; i <= 6; i++) { const x = w >> i, y = h >> i; if (Math.min(x, y) < 3) break; bl.push(rt(x, y)); }
     if (!ex.length) ex = [0, 1].map(() => rt(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
     px.value.set(1 / w, 1 / h); pxH.value.copy(px.value); half.uniforms.uPx.value.copy(px.value); comp.uniforms.uAsp.value.set(w / h, 1);
+    renderer.kbRatio = w / (W * po); // scene pixels for each canvas pixel
     def(half, 'AO', useAO() ? 1 : false); def(half, 'VOL', useVol() ? 1 : false); def(comp, 'MIST', useAO() || useVol() ? 1 : false); def(comp, 'BLUR', set_.motionBlur > 0 ? Math.round(clamp(q.blurTaps || 9, 3, 16)) : false);
     const g = GRADES[set_.grade] || GRADES.natural, u = comp.uniforms; u.uGain.value.set(...g[0]); u.uShad.value.set(...g[1]); u.uHigh.value.set(...g[2]); u.uSat.value = g[3]; u.uCon.value = g[4]; u.uMono.value = g[5]; bias.value = g[6] * (set_.ev || 1);
     out.uniforms.uGrain.value = clamp(set_.grain || 0, 0, 1); warm = 0;
   }
 
-  const VP = new THREE.Matrix4(), PV = new THREE.Matrix4(), inv = new THREE.Matrix4(), v = new THREE.Vector3(), camP = new THREE.Vector3(), lastP = new THREE.Vector3(1e9, 0, 0), dir = new THREE.Vector3(), v4 = new THREE.Vector4(); let lastFov = 0, frame = 0, lens = 0, fringe = 0, calls = 0, tris = 0;
+  const VP = new THREE.Matrix4(), PV = new THREE.Matrix4(), inv = new THREE.Matrix4(), v = new THREE.Vector3(), camP = new THREE.Vector3(), lastP = new THREE.Vector3(1e9, 0, 0), dir = new THREE.Vector3(), v4 = new THREE.Vector4(); const slide = new THREE.Matrix4(); let carWas = null, lastFov = 0, frame = 0, lens = 0, fringe = 0, calls = 0, tris = 0;
 
   function render(scene, camera, { dt = 1 / 60, car = {}, sky } = {}) {
     if (dirty) build(); const autoClear = renderer.autoClear, old = renderer.getRenderTarget(); passes = 0; frame++; dt = Math.min(Math.max(dt, 0), .25);
     // one shadow-map render per frame, for the main view
     if (sky?.sun) { sky.shadowsByPost = true; const on = set_.shadows !== false; if (sky.sun.shadow.intensity !== +on) sky.sun.shadow.intensity = +on; renderer.shadowMap.needsUpdate = on && sky.sun.intensity > .002; }
-    const n0 = renderer.info.render.calls, n1 = renderer.info.render.triangles; renderer.autoClear = true; renderer.setRenderTarget(hdr); renderer.setClearColor(U.uFogColor.value, 1); renderer.render(scene, camera); calls = renderer.info.render.calls - n0; tris = renderer.info.render.triangles - n1;
+    const n0 = renderer.info.render.calls, n1 = renderer.info.render.triangles; renderer.autoClear = true; renderer.setRenderTarget(hdr); renderer.setClearColor(U.uFogColor.value, 1); const T = useT(), e = camera.projectionMatrix.elements, e8 = e[8], e9 = e[9]; if (T) { const j = HAL[frame & 15]; e[8] += j[0] * 2 / w; e[9] += j[1] * 2 / h; taa.uniforms.uJ.value.set(j[0] / w, j[1] / h); } renderer.render(scene, camera); e[8] = e8; e[9] = e9; calls = renderer.info.render.calls - n0; tris = renderer.info.render.triangles - n1;
     camP.setFromMatrixPosition(camera.matrixWorld); inv.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse); VP.copy(inv);
     // a camera cut, a teleport or a zoom must not smear
-    const jump = camP.distanceTo(lastP) > Math.abs(car.speed || 0) * dt * 2.5 + 1.2 + dt * 12 || Math.abs((camera.fov || 0) - lastFov) > 6; if (reset || jump) PV.copy(VP); lastP.copy(camP); lastFov = camera.fov || 0;
+    const jump = camP.distanceTo(lastP) > Math.abs(car.speed || 0) * dt * 2.5 + 1.2 + dt * 12 || Math.abs((camera.fov || 0) - lastFov) > 6; if (reset || jump) { PV.copy(VP); fresh = true; } const moved = v4.set(camP.x - lastP.x, camP.y - lastP.y, camP.z - lastP.z, reset || jump ? 0 : 1); lastP.copy(camP); lastFov = camera.fov || 0;
     nf.value.set(camera.near, camera.far); tan.value.set(1 / camera.projectionMatrix.elements[0], 1 / camera.projectionMatrix.elements[5]);
 
     // exposure
@@ -183,7 +213,7 @@ export function createPost(renderer) {
 
     const cu = comp.uniforms, st = sky?.state || {}, fogD = U.uFogDensity.value;
     if (a1) {
-      const u = half.uniforms, s = sky?.sun; u.uInv.value.copy(camera.matrixWorld); u.uCam.value.copy(camP); u.uJit.value = 0; dir.copy(U.uSunDir.value); u.uSunD.value.copy(dir);
+      const u = half.uniforms, s = sky?.sun; u.uInv.value.copy(camera.matrixWorld); u.uCam.value.copy(camP); u.uJit.value = T ? frame & 15 : 0; dir.copy(U.uSunDir.value); u.uSunD.value.copy(dir);
       const air = .0013 + fogD * .55 + (st.rain || 0) * .0016, sunI = s ? s.intensity : 0; u.uVol.value.set(useVol() && (sunI > .02 || U.uHead.value > .01) ? air : 0, sunI > .02 ? 1 : 0, 0);
       const map = s?.shadow?.map; u.uHasS.value = map && s.shadow.intensity > 0 ? 1 : 0; u.tS.value = map ? map.texture : black; if (map) u.uSM.value.copy(s.shadow.matrix);
       v.copy(camP).addScaledVector(dir, 1000).applyMatrix4(camera.matrixWorldInverse); const ahead = -v.z / 1000; v.applyMatrix4(camera.projectionMatrix); const vis = (st.sunVisible || 0) * clamp(ahead * 3 - .3, 0, 1);
@@ -198,20 +228,23 @@ export function createPost(renderer) {
     } else cu.uBloom.value = 0;
 
     // reprojection matrix: this frame's clip space to last frame's
-    inv.copy(VP).invert(); cu.uRe.value.multiplyMatrices(PV, inv); PV.copy(VP);
-    cu.uShut.value = clamp(set_.motionBlur || 0, 0, 1) * Math.min(1.6, dt > 0 ? .021 / Math.max(dt, .004) : 0); cu.uNitro.value = clamp(car.nitro || 0, 0, 1);
+    inv.copy(VP).invert(); const tu = taa.uniforms; tu.uRe.value.multiplyMatrices(PV, inv); if (car.mat) { if (!carWas) carWas = car.mat.clone(); tu.uReC.value.copy(car.mat).invert().premultiply(carWas).multiply(inv).premultiply(PV); carWas.copy(car.mat); } else { tu.uReC.value.copy(tu.uRe.value); carWas = null; } PV.copy(VP);
+    // motion blur follows how far the car carries the camera, never how the camera turns, and is gone below town speed
+    slide.makeTranslation(-moved.x * moved.w, -moved.y * moved.w, -moved.z * moved.w).invert(); cu.uRe.value.multiplyMatrices(VP, slide).multiply(inv); const go = clamp((Math.abs(car.speed || 0) - 11) / 30, 0, 1);
+    cu.uShut.value = clamp(set_.motionBlur || 0, 0, 1) * .6 * go * go * (3 - 2 * go) * Math.min(1.4, dt > 0 ? .0167 / Math.max(dt, .006) : 0); cu.uNitro.value = clamp(car.nitro || 0, 0, 1);
     const wantLens = car.cockpit ? 0 : clamp((st.rain || 0) * 1.1, 0, 1); lens = car.cockpit ? 0 : lens + (wantLens - lens) * (1 - Math.exp(-dt * .9)); if (reset) lens = wantLens; cu.uLens.value = lens < .02 ? 0 : lens; cu.uTime.value = U.uTime.value % 1000;
     draw(comp, ldr);
     const fr = .003 + clamp(Math.abs(car.speed || 0) / 80, 0, 1) * .006 + clamp(car.nitro || 0, 0, 1) * .011; fringe += (fr - fringe) * (1 - Math.exp(-dt * 6)); if (reset) fringe = fr;
-    out.uniforms.uFringe.value = fringe; out.uniforms.tA.value = ldr.texture; out.uniforms.uT.value = (frame % 97) / 97; draw(out, null);
+    out.uniforms.uFringe.value = fringe; let pic = ldr; if (T) { tu.tC.value = ldr.texture; tu.tP.value = hs[hsI].texture; tu.uNew.value = fresh ? 1 : 0; hsI ^= 1; draw(taa, hs[hsI]); pic = hs[hsI]; fresh = false; } out.uniforms.tA.value = pic.texture; out.uniforms.uT.value = (frame % 97) / 97; draw(out, null);
     renderer.autoClear = autoClear; renderer.setRenderTarget(old); reset = false;
   }
 
   return {
-    render, setSize(x, y, d = 1) { if (x === W && y === H && d === dpr) return; W = x; H = y; dpr = d; dirty = true; }, setQuality(e) { q = e; dirty = true; },
+    render, setSize(x, y, d = 1, o = 0) { if (x === W && y === H && d === dpr && o === outD) return; W = x; H = y; dpr = d; outD = o; dirty = true; }, setQuality(e) { q = e; dirty = true; },
     set(s) { set_ = { ...set_, ...s }; dirty = true; }, cut() { reset = true; },
-    info: () => ({ width: w, height: h, passes, calls, triangles: tris, msaa: hdr?.samples || 0, ao: useAO(), volumetric: useVol(), bloom: bl.length }),
+    info: () => ({ width: w, height: h, outWidth: OW || w, outHeight: OH || h, passes, calls, triangles: tris, msaa: hdr?.samples || 0, ao: useAO(), volumetric: useVol(), bloom: bl.length }),
+    shutter: () => comp.uniforms.uShut.value,
     targets: () => ({ hdr, ldr, a1, bloom: bl, expo: ex[exI] }),
-    dispose() { drop(); for (const t of ex) t.dispose(); for (const m of [half, blur, down, ups, expo, comp, out]) m.dispose(); quad.geometry.dispose(); black.dispose(); renderer.info.autoReset = true; },
+    dispose() { drop(); for (const t of [...ex, ...hs]) t.dispose(); taa.dispose(); for (const m of [half, blur, down, ups, expo, comp, out]) m.dispose(); quad.geometry.dispose(); black.dispose(); renderer.info.autoReset = true; },
   };
 }

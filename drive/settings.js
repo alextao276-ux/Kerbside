@@ -11,8 +11,8 @@ export const defaultSettings = {
   master: .9, engine: 1, road: .7, ambience: .7,
 };
 export const QUALITY = { // features read from here; the settings switches above can only turn things further off
-  low: { dpr: 1, shadow: 1024, refl: 0, ao: false, msaa: 0, blurTaps: 5, density: .45, far: 700, particles: .4 },
-  medium: { dpr: 1.35, shadow: 1536, refl: .33, ao: false, msaa: 2, blurTaps: 7, density: .7, far: 1100, particles: .7 },
-  high: { dpr: 1.75, shadow: 2048, refl: .5, ao: true, msaa: 4, blurTaps: 9, density: 1, far: 1600, particles: 1 },
-  ultra: { dpr: 2.25, shadow: 3072, refl: .75, ao: true, msaa: 4, blurTaps: 13, density: 1.25, far: 2200, particles: 1.4 },
+  low: { dpr: 1, out: 1.7, taa: true, shadow: 1024, refl: 0, ao: false, msaa: 0, blurTaps: 5, density: .45, far: 700, particles: .4 },
+  medium: { dpr: 1.35, out: 2.1, taa: true, shadow: 1536, refl: .33, ao: false, msaa: 2, blurTaps: 7, density: .7, far: 1100, particles: .7 },
+  high: { dpr: 1.7, out: 2.4, taa: true, shadow: 2048, refl: .5, ao: true, msaa: 4, blurTaps: 9, density: 1, far: 1600, particles: 1 },
+  ultra: { dpr: 2.25, out: 3, taa: true, shadow: 3072, refl: .75, ao: true, msaa: 4, blurTaps: 13, density: 1.25, far: 2200, particles: 1.4 },
 };

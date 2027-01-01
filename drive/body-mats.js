@@ -17,7 +17,7 @@ const FINISH = {
   gloss:    { metalness: 0, roughness: .42, clearcoat: 1, clearcoatRoughness: .02, flake: .1, pearl: 0 },
   metallic: { metalness: .62, roughness: .36, clearcoat: 1, clearcoatRoughness: .025, flake: 1, pearl: 0 },
   pearl:    { metalness: .30, roughness: .34, clearcoat: 1, clearcoatRoughness: .02, flake: .55, pearl: 1 },
-  matte:    { metalness: .12, roughness: .62, clearcoat: .12, clearcoatRoughness: .55, flake: .15, pearl: 0 },
+  matte:    { metalness: .10, roughness: .50, clearcoat: .45, clearcoatRoughness: .30, flake: .15, pearl: 0 },
   chrome:   { metalness: 1, roughness: .055, clearcoat: .3, clearcoatRoughness: .02, flake: 0, pearl: 0 },
 };
 export function paintMaterial(lines) {

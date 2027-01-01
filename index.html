@@ -11,7 +11,11 @@
 <style>
 :root{color-scheme:dark;--bg:#0b0809;--pan:#171012;--line:#ffffff1c;--ink:#fbf6f5;--soft:#bfb0b1;--red:#e0233b;--rk:#b9bfc6}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
-html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip}
+html,body{height:100%}
+/* opened from an iPhone's Home Screen, the page starts one status bar short and nothing below it is ever drawn. A page as tall as the whole
+   screen makes iOS grow it, and every full-screen layer follows. */
+@media (display-mode:standalone),(display-mode:fullscreen){html,body{height:100vh;height:100lvh}}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,button,.btn,.num,.t{font-family:"Barlow Condensed","Arial Narrow",sans-serif}h1,h2,h3,p{margin:0}h2{font-size:38px;line-height:.95;font-weight:800;font-style:italic}
 button,.btn{font-weight:700;font-size:19px;min-height:48px;padding:8px 20px;border:0;border-radius:0;background:#ffffff14;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%);transition:transform .12s,background .2s}
 button:active,.btn:active{transform:scale(.96)}.pri{background:var(--red);color:#fff;font-weight:800;font-style:italic;font-size:25px;min-height:60px}
@@ -99,7 +103,7 @@ label.btn{position:relative;overflow:hidden}label.btn input{position:absolute;in
 </section>
 </main>
 <style>
-nav{position:fixed;bottom:calc(var(--gap,0px)*-1);left:0;right:0;height:78px;background:#0b0809;display:flex;justify-content:center;z-index:5;padding-bottom:env(safe-area-inset-bottom,0px)}nav::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--line)}
+nav{position:fixed;bottom:0;left:0;right:0;height:78px;background:#0b0809;display:flex;justify-content:center;z-index:5;padding-bottom:env(safe-area-inset-bottom,0px)}nav::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--line)}
 nav button{flex:1;max-width:190px;height:58px;background:none;font-size:20px;color:var(--soft);clip-path:none;position:relative;padding:0}nav button::before{content:"";position:absolute;top:0;left:50%;width:0;height:4px;translate:-50% 0;background:repeating-linear-gradient(118deg,var(--red) 0 10px,#fff 10px 20px);transition:width .3s cubic-bezier(.2,.9,.2,1)}nav [aria-current=page]{color:#fff;font-style:italic;font-weight:800}nav [aria-current=page]::before{width:62%}
 @media (orientation:landscape) and (max-height:560px){nav{height:54px}nav button{height:48px;min-height:0}}
 dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;background:radial-gradient(90% 60% at 50% 24%,#33191f,#0b0809 75%);color:var(--ink)}
@@ -111,7 +115,7 @@ dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:none;max-hei
 #rankline{text-align:center;font:italic 800 42px/1 "Barlow Condensed",sans-serif;color:#fff!important}
 #dl .row{display:grid;grid-template-columns:1fr 1fr;gap:3px}#dl .row .pri{grid-column:1/-1}#dl dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0}#dl dt{color:var(--soft)}#dl dd{margin:0;text-align:right;font-weight:600}
 #srcs h3{font-size:22px}#srcs ul{margin:4px 0 0;padding:0 0 0 18px}#srcs a{color:#fff}#fix{display:grid;gap:10px;padding:14px;background:#ffffff0f}#alts{display:flex;flex-wrap:wrap;gap:4px}.small{font-size:14px}
-#drive{position:fixed;inset:0;height:var(--full,auto);z-index:60;background:#0b0708;overflow:hidden}
+#drive{position:fixed;inset:0;z-index:60;background:#0b0708;overflow:hidden}
 </style>
 <nav aria-label="Main"><button data-v="garage">Garage</button><button data-v="scan" aria-current="page">Scan</button><button data-v="binder">Cards</button><button data-v="stats">Progress</button></nav>
 <div id="drive" hidden></div>
@@ -128,8 +132,6 @@ dialog{border:0;padding:0;margin:0;width:100%;height:100%;max-width:none;max-hei
 </div></dialog>
 <script src="vendor/ort.wasm.min.js" async></script>
 <script>
-// From an iPhone Home Screen icon, a full-screen layer stops short of the bottom by the height of the status bar. Measure the shortfall and fill it.
-if(navigator.standalone){const p=document.createElement('div');p.style.cssText='position:fixed;inset:0;visibility:hidden;pointer-events:none;z-index:-1';document.body.append(p);const fix=()=>{const S=document.documentElement.style,b=p.getBoundingClientRect(),H=b.height>=b.width?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height),gap=Math.round(H-b.height),on=gap>0&&gap<110;S.setProperty('--gap',on?gap+'px':'0px');if(on)S.setProperty('--full',H+'px');else S.removeProperty('--full')};fix();for(const e of['resize','orientationchange','pageshow'])addEventListener(e,()=>{fix();setTimeout(fix,350)})}
 {
 const $=i=>document.getElementById(i),show=(e,v)=>{$(e).hidden=!v};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));

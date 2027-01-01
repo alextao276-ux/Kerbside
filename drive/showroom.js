@@ -15,7 +15,7 @@ export async function createShowroom(host, { theme = 'workshop', onError, canvas
   garage.enter(); U.uStreet.value.x = 0;
   let car = null, re = 0, token = 0, dead = false, live = true, raf = 0, last = 0, dyn = 1, slow = 0, vis = true; const view = { orbit: 0, zoom: 1, focus: 'hero', shiftX: 0, shiftY: undefined }, drag = { id: null, x: 0, v: 0 };
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!dead) onError?.(); });
-  const size = () => { const [w, h] = dims ? dims() : [host.clientWidth, host.clientHeight]; if (!w || !h) return; if (own) { canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; } garage.camera.aspect = w / h; garage.camera.updateProjectionMatrix(); post.setSize(w, h, Math.min(devicePixelRatio || 1, q.dpr) * dyn); };
+  const size = () => { const [w, h] = dims ? dims() : [host.clientWidth, host.clientHeight]; if (!w || !h) return; if (own) { canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; } garage.camera.aspect = w / h; garage.camera.updateProjectionMatrix(); post.setSize(w, h, Math.min(devicePixelRatio || 1, q.dpr) * dyn, Math.min(devicePixelRatio || 1, q.out)); };
   const drop = c => { if (!c) return; c.cabin.root.removeFromParent(); c.cabin.dispose(); c.body.root.removeFromParent(); c.body.dispose(); };
   async function show(raw, custom, glb) {
     const me = ++token, spec = cleanSpec(raw), cu = { ...defaultCustom(spec), ...custom }; let body = null;

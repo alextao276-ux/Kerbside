@@ -7,7 +7,7 @@ export function createMirror(renderer, scene, { quality, need, hide: hideOwn }) 
   const last = new Float64Array(8); let skip = false;
   function beforeRender(camera, hide = []) {
     const Q = quality(), wetOn = U.uWet.value > .02, want = Q.refl > 0 && need(wetOn); if (!want) { U.uReflOn.value = 0; return; }
-    renderer.getDrawingBufferSize(size); const sc = Q.refl * (wetOn ? 1 : .75), w = Math.max(64, Math.round(size.x * sc)), h = Math.max(64, Math.round(size.y * sc));
+    renderer.getDrawingBufferSize(size).multiplyScalar(renderer.kbRatio || 1); const sc = Q.refl * (wetOn ? 1 : .75), w = Math.max(64, Math.round(size.x * sc)), h = Math.max(64, Math.round(size.y * sc));
     if (!rt || rt.width !== w || rt.height !== h) { freeRefl(); rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, samples: 0 }); rt.texture.name = 'refl'; }
     // Drawn every other frame unless on ultra: the shader looks the picture up with the matrix it was drawn with, so it stays put. A jump, a turn or a new lens redraws at once.
     camera.updateMatrixWorld(); const m = camera.matrixWorld.elements, o = last; if (skip && Q.refl < .7 && U.uRefl.value === rt.texture && U.uReflOn.value === 1 && Math.hypot(m[12] - o[0], m[13] - o[1], m[14] - o[2]) < 2.2 && m[8] * o[3] + m[9] * o[4] + m[10] * o[5] > .9994 && camera.projectionMatrix.elements[0] === o[6] && camera.projectionMatrix.elements[8] === o[7]) { skip = false; return; }
