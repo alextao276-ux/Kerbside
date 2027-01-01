@@ -8,6 +8,7 @@ import { PROTOS, protoGeometry, facadeMaterial } from './world-build.js';
 import { PLANTS, leafAtlas, plantMaterial, bakeImpostor, setWindUniform } from './world-plants.js';
 import { PROPS, propMaterial, propAtlas, signAtlas, parkedFrom } from './world-props.js';
 import { EXAMPLES } from './specs.js';
+import { loadFleet } from './fleet.js';
 import { Scatter } from './world-scatter.js';
 import { createMirror } from './world-mirror.js';
 import { DRAW, CLASS, ONE_LOD } from './world.js';
@@ -19,7 +20,7 @@ import { createRoamTraffic } from './world-roam-traffic.js';
 import { createLife } from './world-life.js';
 
 export async function createRoam(renderer, scene, { seed, quality, makeTrafficCar }) {
-  let Q = QUALITY_(quality); const breathe = () => new Promise(r => setTimeout(r)); setWindUniform(U.uWind);
+  let Q = QUALITY_(quality); const breathe = () => new Promise(r => setTimeout(r)); W.uSeaX.value = -1000; setWindUniform(U.uWind);
   const net = buildNet(), { height, track } = net; await breathe();
   const use = landUse(net), sol = createSolids(net), root = new THREE.Group(), flat = new THREE.Group(), land = new THREE.Group(); root.name = 'world-roam'; root.add(land, flat); scene.add(root);
   const T = makeTextures(renderer), half = quality === 'low' ? .5 : 1, signs = signAtlas(half), props = propAtlas(half), leaves = leafAtlas(); await breathe();
@@ -75,14 +76,15 @@ export async function createRoam(renderer, scene, { seed, quality, makeTrafficCa
 
   // ---- instanced things ----
   const types = {}, propM = propMaterial(), facM = facadeMaterial(), mats = [propM, facM, barM, roadM, landM, waterM], geos = [], things = new THREE.Group(); root.add(things); let slot = 0;
+  const fleet = makeTrafficCar ? await loadFleet() : null; fleet?.park(lay.items, seed);
   for (const name in lay.items) {
-    let lods, cls = CLASS[name]; if (PROTOS[name]) { cls = 'building'; lods = [0, 1].map(l => ({ geo: protoGeometry(name, l), mat: facM })); }
+    let lods, cls = CLASS[name], mine = fleet && name.startsWith('fleet'); if (mine) { cls = 'car'; lods = fleet.lods(name); } else if (PROTOS[name]) { cls = 'building'; lods = [0, 1].map(l => ({ geo: protoGeometry(name, l), mat: facM })); }
     else if (PLANTS[name]) { const sp = PLANTS[name], gnd = cls === 'ground', pm = plantMaterial(sp, leaves, gnd ? DRAW.ground.dist[1] : 0); mats.push(pm.mat, pm.depth); lods = [0, 1].map(l => ({ geo: sp.make(l), mat: pm.mat, depth: pm.depth })); if (!cls) { cls = 'tree'; lods.push(bakeImpostor(renderer, lods[0].geo, sp, leaves)); mats.push(lods[2].mat); } if (name === 'scrub' || name === 'agave') lods.length = 1; }
     else { const f = PROPS[name]; if (!f) { console.warn('no prop', name); continue; } lods = ONE_LOD.has(name) && name !== 'railPanel' ? [{ geo: f(0), mat: propM }] : [0, 1].map(l => ({ geo: f(l), mat: propM })); cls ??= 'small'; if (cls === 'car' && makeTrafficCar) { try { const g = parkedFrom(makeTrafficCar(EXAMPLES[{ car0: 'sedan', car1: 'hatch', car2: 'suv' }[name]], '#ffffff')); if (g) lods[0].geo = g; } catch (e) { console.warn('parked car', e); } } }
-    const D = DRAW[cls]; let dist = [...D.dist], small = cls === 'building' && PROTOS[name].h < 45; if (cls === 'building') dist = [95, PROTOS[name].h < 12 ? 760 : small ? 620 : 1700]; if (cls === 'tree') dist = [40, 82, 1150]; if (dist.length > lods.length) dist = dist.slice(-lods.length); if (lods.length > dist.length) lods.length = dist.length;
-    const S = new Scatter(name, { lods, dist, cast: D.cast, refl: (D.refl ?? true) && cls !== 'car' && cls !== 'prop', near: D.near ?? 60, caps: cls === 'tree' ? [500, 1100, 9000] : cls === 'ground' ? [1200, 3000] : ['small', 'panel', 'bush', 'prop', 'car'].includes(cls) ? [900, 1600] : [] }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; types[name] = S; lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
+    const D = DRAW[cls]; let dist = [...D.dist], small = cls === 'building' && PROTOS[name].h < 45; if (cls === 'building') dist = [95, PROTOS[name].h < 12 ? 760 : small ? 620 : 1700]; if (cls === 'tree') dist = [40, 82, 1150]; if (mine) dist = name === 'fleetShade' ? [90] : [20, 62, 190]; if (dist.length > lods.length) dist = dist.slice(-lods.length); if (lods.length > dist.length) lods.length = dist.length;
+    const S = new Scatter(name, { lods, dist, cast: D.cast, refl: (D.refl ?? true) && cls !== 'car' && cls !== 'prop', near: D.near ?? 60, caps: cls === 'tree' ? [500, 1100, 9000] : cls === 'ground' ? [1200, 3000] : ['small', 'panel', 'bush', 'prop', 'car'].includes(cls) ? [900, 1600] : [] }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; types[name] = S; if (name === 'fleetShade') { mats.push(lods[0].mat); S.cast = 0; for (const o of S.mesh) { o.castShadow = o.receiveShadow = false; o.renderOrder = 1; } } if (!mine || name === 'fleetShade') lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
   }
-  const scat = Object.values(types), noRefl = scat.filter(s => !s.refl).flatMap(s => s.mesh); net.hits = (x, z) => sol.near(x, z, .8); const traffic = createRoamTraffic(net, scene, propM, makeTrafficCar, seed);
+  const scat = Object.values(types), noRefl = scat.filter(s => !s.refl).flatMap(s => s.mesh); net.hits = (x, z) => sol.near(x, z, .8); const traffic = createRoamTraffic(net, scene, propM, makeTrafficCar, seed, fleet);
   const carLamps = [0, 1].map(() => { const l = new THREE.PointLight(W.uLampCol.value, 0, 0, 2); l.position.set(0, 8, 0); root.add(l); return l; });
   const mirror = createMirror(renderer, scene, { quality: () => Q, need: wet => api.reflections !== false && (wet && camY < 60 || api.waterNear), hide: off => { off(flat); for (const o of noRefl) off(o); for (const c of traffic.list) if ((c.x - v.x) ** 2 + (c.z - v.z) ** 2 > 5600) off(c.g); for (const o of land.children) if (o.userData.q.maxY < 7 || o.userData.q.lv > 1 && o.userData.q.maxY < 20) off(o); } });
 

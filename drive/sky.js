@@ -157,7 +157,7 @@ const PANO = { low: [1024, 256, 128], medium: [1536, 384, 128], high: [2048, 512
 
 export function createSky(renderer, scene, { quality = 'high', panorama, heading = 0 } = {}) {
   const qName = q => typeof q === 'string' ? q : q?.shadow >= 3000 ? 'ultra' : q?.shadow >= 2000 ? 'high' : q?.shadow >= 1500 ? 'medium' : 'low';
-  const SH = { low: 1024, medium: 1536, high: 2048, ultra: 3072 }, PT = { low: .4, medium: .7, high: 1, ultra: 1.4 };
+  const SH = { low: 1024, medium: 2048, high: 3072, ultra: 4096 }, PT = { low: .4, medium: .7, high: 1, ultra: 1.4 };
   let q = qName(quality), [PW, PH, ES] = panorama || PANO[q];
   const root = new THREE.Group(); root.name = 'sky'; scene.add(root);
   scene.background = null; scene.fog = new THREE.FogExp2(0x9ab, .0005); scene.fog.color = U.uFogColor.value;

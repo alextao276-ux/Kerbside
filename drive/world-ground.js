@@ -87,7 +87,12 @@ void landMat(vec3 p,float dl,float m,float dist,inout vec3 c,inout float r,inout
   float rs=smoothstep(.17,.33,slope+(rk.b-.5)*.24+(mid.g-.5)*.08+smoothstep(150.,340.,p.y+(big.r-.5)*140.)*.3);
   c=mix(gr,rc,rs);r=mix(r,.84,rs);N=mix(Nf,unpackN(rk,Ng,1.3+1.1*hi),max(rs,hi*.7));ao=mix(ao,.45+.55*rk.b,max(rs,hi*.5));
   float sn=smoothstep(255.,330.,p.y+(big.r-.5)*110.-slope*260.+(rk.b-.5)*240.);c=mix(c,vec3(.78,.83,.9),sn);r=mix(r,.7,sn);
-  float sk=smoothstep(2.3,1.1,p.y+(mid.r-.5)*1.7+(fin.g-.5)*.5)*(1.-smoothstep(.08,.22,slope));vec3 sand=vec3(.50,.405,.275)*(.86+.18*fin.a+.12*mid.r);float rp=sin(dot(p.xz,vec2(9.,4.))+fin.r*7.+mid.r*16.);sand*=1.+.05*rp*(1.-far);c=mix(c,sand,sk);N=normalize(mix(N,normalize(unpackN(fin,Ng,.10)+vec3(rp*.05,0.,rp*.02)*(1.-far)),sk));
+  vec2 pk=abs(p.xz-vec2(-450.,-90.))-vec2(64.,114.);float inPk=step(max(pk.x,pk.y),0.);
+  float sk=smoothstep(2.3,1.1,p.y+(mid.r-.5)*1.7+(fin.g-.5)*.5)*(1.-smoothstep(.08,.22,slope))*(1.-inPk);
+  if(inPk>.5){ // the city park: a mown lawn with two gravel walks crossing it
+   vec2 w=p.xz-vec2(-450.,-90.);float mw=sin((w.x*.8+w.y*.6)*1.05);vec3 lw=mix(vec3(.052,.098,.022),vec3(.088,.132,.034),mid.r*.6+fin.g*.4)*(.62+.7*t.b)*(.86+.28*t.a)*(1.+.10*smoothstep(-.3,.3,mw));c=mix(lw,lw*vec3(1.5,1.18,.8),smoothstep(.62,.80,fin.r*.5+mid.g*.5)*.6);r=.93;N=unpackN(t,Ng,.9*(1.-far));
+   vec2 dn=vec2(114.,-64.)/130.7;float pd=min(abs(dot(w,dn)),abs(dot(w,vec2(dn.x,-dn.y))));pd=min(pd,abs(length(w)-22.))+(fin.r-.5)*.35;float wk=smoothstep(1.55,1.35,pd);vec4 ga=texture2D(tAsph,p.xz/1.4);c=mix(c,vec3(.33,.285,.215)*(.70+.5*ga.b)*(.85+.3*mid.r),wk);c*=1.-.35*smoothstep(.25,.0,abs(pd-1.5));N=mix(N,unpackN(ga,Ng,.5*(1.-far)),wk);}
+  vec3 sand=vec3(.50,.405,.275)*(.86+.18*fin.a+.12*mid.r);float rp=sin(dot(p.xz,vec2(9.,4.))+fin.r*7.+mid.r*16.);sand*=1.+.05*rp*(1.-far);c=mix(c,sand,sk);N=normalize(mix(N,normalize(unpackN(fin,Ng,.10)+vec3(rp*.05,0.,rp*.02)*(1.-far)),sk));
   float ws=smoothstep(-.55,-1.05,p.y+(mid.g-.5)*.25);c*=mix(1.,.48,ws*max(sk,.4));r=mix(r,.22,ws*sk);if(p.y<.2&&dist<70.)gCaus+=caustic(p.xz)*smoothstep(-.35,-1.0,p.y)*.9*(1.-smoothstep(35.,70.,dist));
   ht=.55+(mid.r-.5)*.9;
   if(gUrb>.01){vec4 a=texture2D(tAsph,p.xz/2.6);float g=smoothstep(.55,.62,big.g*.5+mid.g*.5);vec3 u=mix(vec3(.10,.10,.102),vec3(.15,.145,.135),big.r)*(.72+.35*mid.r)*(.86+.28*a.w*(1.-far));vec3 lw=mix(vec3(.050,.092,.022),vec3(.10,.125,.036),mid.r)*(.55+.75*t.b)*(.8+.4*t.a);float uk=smoothstep(.3,.6,gUrb);c=mix(c,mix(u,lw,g),uk);r=mix(r,mix(.88,.92,g),uk);N=normalize(mix(N,mix(unpackN(a,Ng,.5*(1.-far)),Nf,g),uk));}

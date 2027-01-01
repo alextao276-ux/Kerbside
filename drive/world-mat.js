@@ -42,13 +42,13 @@ export function makeTextures(renderer) {
 
 // Uniforms owned by the world, shared by reference between all its materials.
 export const W = {
-  uT: { value: 0 }, tNoise: { value: null }, tAsph: { value: null }, tTurf: { value: null }, tRock: { value: null }, tBrick: { value: null }, tWater: { value: null }, tCaus: { value: null }, uLampG: { value: new THREE.Vector4(0, 0, 0, 0) }, tSigns: { value: null }, tAtlas: { value: null }, uRockT: { value: 0 },
+  uT: { value: 0 }, tNoise: { value: null }, tAsph: { value: null }, tTurf: { value: null }, tRock: { value: null }, tBrick: { value: null }, tWater: { value: null }, tCaus: { value: null }, uLampG: { value: new THREE.Vector4(0, 0, 0, 0) }, tSigns: { value: null }, tAtlas: { value: null }, uRockT: { value: 0 }, uSeaX: { value: 1e9 }, // ripple light only reaches this far inland
   uLampTex: { value: null }, uLamp: { value: new THREE.Vector4(1, 30, 0, 1000) }, // count, spacing, brightness now, lap length
   uLampCol: { value: new THREE.Color(1, .72, .42) },
   uTraf: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -999, 0, 1)) }, // nearest traffic: x, z, heading
 };
 export const LIGHT_PARS = /* glsl */`
-uniform sampler2D uLampTex,tCaus; uniform vec4 uLamp,uLampG; uniform vec3 uLampCol; uniform float uNight,uHead,uWet,uRain,uSnow,uT; uniform vec3 uCarPos,uCarFwd,uSunColor,uAmbient,uSunDir; uniform vec2 uWind;
+uniform sampler2D uLampTex,tCaus; uniform vec4 uLamp,uLampG; uniform vec3 uLampCol; uniform float uNight,uHead,uWet,uRain,uSnow,uT; uniform vec3 uCarPos,uCarFwd,uSunColor,uAmbient,uSunDir; uniform vec2 uWind; uniform float uSeaX;
 ${NOISE}
 // Two webs drifting through each other, warped: only where both are bright does light gather, as under real ripples.
 float gCaus=0.;
@@ -121,7 +121,7 @@ export function worldMat(mat, key, { vPars = '', vMain = '', vWorld = '', pars =
       { ${ground ? 'reflectedLight.directSpecular=min(reflectedLight.directSpecular,vec3(mix(9.,.07,uNight)));' : ''} vec3 ld=vec3(0),ls=vec3(0); if(uLamp.z>.001)lampLight(vWp,N,V,vS,roughnessFactor,ld,ls);
         ld+=headLight(vWp,N,retro); ${ground ? 'ld+=trafLight(vWp);' : ''} ld+=extra;
         reflectedLight.directDiffuse+=ld*diffuseColor.rgb*(1.-metalnessFactor)+ld*leaf*.15;
-        ${ground ? '' : `{float hw=vH;float wl=uWet*smoothstep(3.4,.15,hw)*step(-.2,hw)*smoothstep(.42,.62,texture2D(tNoise,vWp.xz/9.).r+.12),sea=smoothstep(1.6,-.5,vWp.y);wl=max(wl,sea)*(1.-abs(N.y)*.85)*(1.-smoothstep(28.,60.,dist));if(wl>.01){vec2 cq=vec2(dot(vWp.xz,normalize(vec2(N.z,-N.x)+1e-4)),vWp.y*.8+dot(vWp.xz,vec2(.1)));gCaus=caustic(cq)*wl;}}`}
+        ${ground ? '' : `{float hw=vH;float wl=uWet*smoothstep(3.4,.15,hw)*step(-.2,hw)*smoothstep(.42,.62,texture2D(tNoise,vWp.xz/9.).r+.12),sea=smoothstep(1.6,-.5,vWp.y)*step(vWp.x,uSeaX);wl=max(wl,sea)*(1.-abs(N.y)*.85)*(1.-smoothstep(28.,60.,dist));if(wl>.01){vec2 cq=vec2(dot(vWp.xz,normalize(vec2(N.z,-N.x)+1e-4)),vWp.y*.8+dot(vWp.xz,vec2(.1)));gCaus=caustic(cq)*wl;}}`}
         if(gCaus>.002){vec3 cl=uAmbient*1.05+uSunColor*.22+min(ld,vec3(1.3))*1.2;${refl ? 'if(uReflOn>.5&&vWp.y<.3&&vWp.y>-.5){vec4 rc=uReflMat*vec4(vWp.x,-vWp.y,vWp.z,1.);cl+=min(textureLod(uRefl,clamp(rc.xy/rc.w,.02,.98),5.).rgb,3.)*1.1;}' : ''}reflectedLight.directDiffuse+=gCaus*cl*(diffuseColor.rgb*1.2+.075);}
         vec3 fs=mix(vec3(.04),diffuseColor.rgb,metalnessFactor);reflectedLight.directSpecular+=ls*fs*(${ground ? '1.' : '1.+0.'});
         reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao;

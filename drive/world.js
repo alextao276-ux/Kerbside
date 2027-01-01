@@ -8,6 +8,7 @@ import { PROTOS, protoGeometry, facadeMaterial } from './world-build.js';
 import { PLANTS, leafAtlas, plantMaterial, bakeImpostor, setWindUniform } from './world-plants.js';
 import { PROPS, propMaterial, propAtlas, signAtlas, parkedFrom } from './world-props.js';
 import { EXAMPLES } from './specs.js';
+import { loadFleet } from './fleet.js';
 import { Scatter } from './world-scatter.js';
 import { createTraffic } from './world-traffic.js';
 import { layoutMap } from './world-maps.js';
@@ -25,7 +26,7 @@ export async function createWorld(renderer, scene, { map = 'city', seed = 1, qua
   if (map === 'roam') return (await import('./world-roam.js')).createRoam(renderer, scene, { seed, quality, makeTrafficCar });
   if (!MAPS_DEF[map]) map = 'city';
   const def = MAPS_DEF[map], track = buildTrack(def), L = track.length, H = makeHeight(map, track, def), city = map === 'city', root = new THREE.Group(), ground = new THREE.Group(), breathe = () => new Promise(r => setTimeout(r)); root.name = 'world-' + map; root.add(ground); scene.add(root);
-  let Q = QUALITY_(quality); setWindUniform(U.uWind);
+  let Q = QUALITY_(quality); setWindUniform(U.uWind); W.uSeaX.value = map === 'city' ? -1e9 : 1e9;
 
   // ---- lap features the shaders and the layout both need ----
   const inTun = (s, m = 0) => def.tunnel.some(([a, b]) => s > a - m && s < b + m), streets = [];
@@ -53,17 +54,18 @@ export async function createWorld(renderer, scene, { map = 'city', seed = 1, qua
 
   // ---- instanced things ----
   const types = {}, propM = propMaterial(), facM = facadeMaterial(), mats = [propM, facM, barM], geos = [], things = new THREE.Group(); root.add(things); let slot = 0;
+  const fleet = makeTrafficCar ? await loadFleet() : null; fleet?.park(lay.items, seed);
   for (const name in lay.items) {
-    let lods, cls = CLASS[name]; if (PROTOS[name]) { cls = 'building'; lods = [0, 1].map(l => ({ geo: protoGeometry(name, l), mat: facM })); }
+    let lods, cls = CLASS[name], mine = fleet && name.startsWith('fleet'); if (mine) { cls = 'car'; lods = fleet.lods(name); } else if (PROTOS[name]) { cls = 'building'; lods = [0, 1].map(l => ({ geo: protoGeometry(name, l), mat: facM })); }
     else if (PLANTS[name]) { const sp = PLANTS[name], gnd = cls === 'ground', pm = plantMaterial(sp, leaves, gnd ? DRAW.ground.dist[1] : 0); mats.push(pm.mat, pm.depth); lods = [0, 1].map(l => ({ geo: sp.make(l), mat: pm.mat, depth: pm.depth })); if (!cls) { cls = 'tree'; lods.push(bakeImpostor(renderer, lods[0].geo, sp, leaves)); mats.push(lods[2].mat); } if (name === 'scrub' || name === 'agave') lods.length = 1; }
     else { const f = PROPS[name]; lods = ONE_LOD.has(name) && name !== 'railPanel' ? [{ geo: f(0), mat: propM }] : [0, 1].map(l => ({ geo: f(l), mat: propM })); cls ??= 'small'; if (cls === 'car' && makeTrafficCar) { try { const g = parkedFrom(makeTrafficCar(EXAMPLES[{ car0: 'sedan', car1: 'hatch', car2: 'suv' }[name]], '#ffffff')); if (g) lods[0].geo = g; } catch (e) { console.warn('parked car', e); } } }
-    const D = DRAW[cls]; let dist = [...D.dist]; if (cls === 'building') { dist = [140, PROTOS[name].h < 45 && city ? 560 : 1250]; } if (dist.length > lods.length) dist = dist.slice(-lods.length); if (lods.length > dist.length) lods.length = dist.length;
-    const S = new Scatter(name, { lods, dist, cast: D.cast, refl: D.refl ?? true, near: D.near ?? 60 }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; types[name] = S; lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
+    const D = DRAW[cls]; let dist = [...D.dist]; if (cls === 'building') { dist = [140, PROTOS[name].h < 45 && city ? 560 : 1250]; } if (mine) dist = name === 'fleetShade' ? [90] : [20, 62, 190]; if (dist.length > lods.length) dist = dist.slice(-lods.length); if (lods.length > dist.length) lods.length = dist.length;
+    const S = new Scatter(name, { lods, dist, cast: D.cast, refl: D.refl ?? true, near: D.near ?? 60 }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; types[name] = S; if (name === 'fleetShade') { mats.push(lods[0].mat); S.cast = 0; for (const o of S.mesh) { o.castShadow = o.receiveShadow = false; o.renderOrder = 1; } } if (!mine || name === 'fleetShade') lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
   }
   const scat = Object.values(types), noRefl = scat.filter(s => !s.refl).flatMap(s => s.mesh);
 
   // ---- traffic ----
-  const traffic = createTraffic(track, def, scene, propM, makeTrafficCar, seed);
+  const traffic = createTraffic(track, def, scene, propM, makeTrafficCar, seed, fleet);
   const vents = []; if (city) for (let s = 40; s < L; s += 95) { if (info.cover(s) > 0 || info.cover((s + 20) % L) > 0) continue; const p = track.at(s), d = (s / 95 | 0) % 2 ? 1.75 : -1.75; vents.push([p.x + p.tz * d, p.z - p.tx * d]); }
   const life = createLife(scene, { steam: vents, leaves: map === 'desert' ? 0 : 130, birds: 27, lampCol: W.uLampCol, leafy: () => tun ? 0 : map === 'alpine' ? .9 : .45, seed: 'life' + seed });
   // Two real lights ride along at the nearest street lamps, for the cars only: world materials ignore point lights and use the analytic lamps.

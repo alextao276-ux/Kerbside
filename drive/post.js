@@ -61,7 +61,7 @@ const EXPO = HEAD + /* glsl */`uniform sampler2D tH,tP;uniform float uDt,uJit;vo
  float l=exp2(s/w),e=clamp(1.5*pow(.34/l,.56),.52,3.5),p=texture2D(tP,vec2(.5)).r;if(!(p>.01&&p<50.)||uDt<=0.)p=e;float k=1.-exp(-uDt*(e<p?2.6:1.1));gl_FragColor=vec4(mix(p,e,k),l,0.,1.);}`;
 
 const COMP_VS = 'varying vec2 vUv;varying float vE;uniform sampler2D tE;uniform float uBias;void main(){vUv=uv;vE=clamp(texture2D(tE,vec2(.5)).r,.05,20.)*uBias;gl_Position=vec4(position.xy,0.,1.);}';
-const COMP = HEAD + /* glsl */`varying float vE;uniform sampler2D tH,tD,tA,tB;uniform mat4 uRe;uniform vec2 uPxH,uNF,uAsp;uniform float uShut,uBloom,uLens,uNitro,uTime,uVig,uSat,uCon;uniform vec3 uShaft,uBeam,uGain,uShad,uHigh;uniform float uMono,uStreak;
+const COMP = HEAD + /* glsl */`varying float vE;uniform sampler2D tH,tD,tA,tB,tS;uniform mat4 uRe;uniform vec2 uPxH,uNF,uAsp;uniform float uShut,uBloom,uLens,uNitro,uTime,uVig,uSat,uCon;uniform vec3 uShaft,uBeam,uGain,uShad,uHigh;uniform float uMono,uStreak;
 // Full ACES RRT + ODT (Stephen Hill's fit)
 vec3 aces(vec3 c){c=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777)*c;vec3 a=c*(c+.0245786)-.000090537,b=c*(.983729*c+.4329510)+.238081;
  return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*(a/b),0.,1.);}
@@ -92,7 +92,7 @@ void main(){vec2 uv=vUv;float wet=0.;if(uLens>0.){vec3 d=drops(uv,uLens);uv=clam
  if(uBloom>0.){vec3 b=texture2D(tB,uv).rgb;b=max(mix(vec3(lum(b)),b,1.4),0.);col+=b*uBloom*(1.+wet*.6);
 #ifdef MIST
   // anamorphic streak on very bright lamps, and a warm halo in the highlights like film stock
-  if(uStreak>.01){vec3 s=vec3(0.);for(int i=1;i<6;i++){float f=float(i),o=f*f*.0085;s+=(max(texture2D(tB,uv+vec2(o,0.)).rgb-uStreak*.0,0.)+max(texture2D(tB,uv-vec2(o,0.)).rgb,0.))*exp(-f*.55);}float k=lum(s)*vE;col+=mix(s,vec3(lum(s))*vec3(.45,.7,1.25),.6)*uStreak*smoothstep(1.2,9.,k);}
+  if(uStreak>.01){vec3 s=vec3(0.);float jt=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));for(int i=0;i<12;i++){float f=float(i)+jt,o=f*.0125;s+=(texture2D(tS,uv+vec2(o,0.)).rgb+texture2D(tS,uv-vec2(o,0.)).rgb)*exp(-f*.32);}s=max(s,0.)*.62;float k=lum(s)*vE;col+=mix(s,vec3(lum(s))*vec3(.45,.7,1.25),.6)*uStreak*smoothstep(1.2,9.,k);}
   col+=b*vec3(.9,.28,.08)*uBloom*.35*smoothstep(.6,3.,lum(b)*vE);
 #endif
  }
@@ -165,7 +165,7 @@ export function createPost(renderer) {
   const down = mat(DOWN, { tA: F(null), uPx: V2(), uFirst: F(), tE, uBias: bias }, COMP_VS);
   const ups = mat(UPS, { tA: F(null), uPx: V2(), uK: F(1) }, VS, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
   const expo = mat(EXPO, { tH, tP: F(null), uDt: F(), uJit: F() });
-  const comp = mat(COMP, { tH, tD, tA, tB: F(black), tE, uBias: bias, uRe: M4(), uPxH: pxH, uNF: nf, uAsp: V2(), uShut: F(), uBloom: F(), uLens: F(), uNitro: F(), uTime: F(), uVig: F(.42), uSat: F(1), uCon: F(0), uMono: F(0), uStreak: F(0), uShaft: V3(), uBeam: V3(), uGain: V3(), uShad: V3(), uHigh: V3() }, COMP_VS);
+  const comp = mat(COMP, { tH, tD, tA, tB: F(black), tS: F(black), tE, uBias: bias, uRe: M4(), uPxH: pxH, uNF: nf, uAsp: V2(), uShut: F(), uBloom: F(), uLens: F(), uNitro: F(), uTime: F(), uVig: F(.42), uSat: F(1), uCon: F(0), uMono: F(0), uStreak: F(0), uShaft: V3(), uBeam: V3(), uGain: V3(), uShad: V3(), uHigh: V3() }, COMP_VS);
   const out = mat(OUT, { tA: F(null), uPx: px, uGrain: F(), uFringe: F(), uSharp: F(.35), uT: F() });
 
   const taa = mat(TAA, { tC: F(null), tD, tM: tH, tP: F(null), uIn: px, uOut: V2(), uJ: V2(), uR: V2(), uRe: M4(), uReC: M4(), uNew: F(1) }), pxO = V2(); let hs = [], hsI = 0, OW = 0, OH = 0, fresh = true, outD = 0;
@@ -224,7 +224,7 @@ export function createPost(renderer) {
     if (bl.length) {
       const u = down.uniforms; let src = hdr; for (let i = 0; i < bl.length; i++) { u.tA.value = src.texture; u.uPx.value.set(1 / src.width, 1 / src.height); u.uFirst.value = i ? 0 : 1; draw(down, bl[i]); src = bl[i]; }
       renderer.autoClear = false; const k = ups.uniforms; for (let i = bl.length - 1; i > 0; i--) { k.tA.value = bl[i].texture; k.uPx.value.set(1 / bl[i].width, 1 / bl[i].height); k.uK.value = .92; draw(ups, bl[i - 1]); } renderer.autoClear = true;
-      cu.tB.value = bl[0].texture; cu.uBloom.value = .125; cu.uStreak.value = .012 + .03 * clamp((st.night || 0) + (st.rain || 0) * .3, 0, 1);
+      cu.tB.value = bl[0].texture; cu.tS.value = bl[Math.min(2, bl.length - 1)].texture; cu.uBloom.value = .125; cu.uStreak.value = .012 + .03 * clamp((st.night || 0) + (st.rain || 0) * .3, 0, 1);
     } else cu.uBloom.value = 0;
 
     // reprojection matrix: this frame's clip space to last frame's

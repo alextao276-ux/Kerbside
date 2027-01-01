@@ -1,6 +1,7 @@
 // Instancing with culling: every object type keeps all its placements in 64 m cells; when the camera has moved or turned enough,
 // the visible ones are gathered into one InstancedMesh per detail level. One draw call per level, nothing behind you is drawn.
 import * as THREE from 'three';
+import { shallow } from './fleet.js';
 const CELL = 64;
 export class Scatter {
   constructor(name, { lods, dist, cast = 1, refl = true, near = 70, receive = true, castR = 90, caps = [] }) { Object.assign(this, { name, lods, dist, cast, refl, near, receive, castR, caps }); this.m = []; this.e = []; this.cells = new Map(); this.n = 0; }
@@ -13,7 +14,7 @@ export class Scatter {
   }
   finish(group) {
     this.M = new Float32Array(this.m); this.E = new Float32Array(this.e); this.m = this.e = null; this.list = [...this.cells].map(([k, ids]) => { let x = 0, z = 0; for (const i of ids) { x += this.M[i * 16 + 12]; z += this.M[i * 16 + 14]; } return { x: x / ids.length, z: z / ids.length, ids: Int32Array.from(ids) }; }); this.cells = null;
-    this.mesh = !this.n ? [] : this.lods.map((l, i) => { const g = l.geo.index ? l.geo.clone() : l.geo, cap = Math.min(this.n, this.caps[i] || this.n), o = new THREE.InstancedMesh(g, l.mat, cap); const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); g.setAttribute('aI', a); a.setUsage(THREE.DynamicDrawUsage); o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; o.castShadow = i < this.cast; o.receiveShadow = this.receive && i < 2; if (l.depth) o.customDepthMaterial = l.depth; o.count = 0; o.visible = false; o.matrixAutoUpdate = false; o.name = this.name + i; o.userData.aI = a; o.userData.cap = cap; o.userData.tris = (g.index ? g.index.count : g.attributes.position.count) / 3; group.add(o); return o; });
+    this.mesh = !this.n ? [] : this.lods.map((l, i) => { const g = l.geo.userData.share ? shallow(l.geo) : l.geo.index ? l.geo.clone() : l.geo, cap = Math.min(this.n, this.caps[i] || this.n), o = new THREE.InstancedMesh(g, l.mat, cap); const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); g.setAttribute('aI', a); a.setUsage(THREE.DynamicDrawUsage); o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; o.castShadow = i < this.cast; o.receiveShadow = this.receive && i < 2; if (l.depth) o.customDepthMaterial = l.depth; o.count = 0; o.visible = false; o.matrixAutoUpdate = false; o.name = this.name + i; o.userData.aI = a; o.userData.cap = cap; o.userData.tris = (g.index ? g.index.count : g.attributes.position.count) / 3; group.add(o); return o; });
     return this;
   }
   // v: {x, z, fx, fz, tan}: eye, flat view direction, tangent of the widened half-angle; k scales draw distance

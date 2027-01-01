@@ -53,5 +53,13 @@
     $('px').onclick = () => { setFree(false); try { P?.auth.signOut(); } catch { /* already out */ } say('Puter is off.'); state(); }; if (free()) get(true);
     $('ks').onclick = () => { const v = $('kv').value.trim(); if (!v) return note('Paste a key first.'); try { localStorage.setItem(KEY, v); $('kv').value = ''; note('Saved on this device. You can scan now.'); } catch { note("This browser won't store it."); } }; $('kr').onclick = () => { try { localStorage.removeItem(KEY); } catch { /* nothing stored */ } note('Key removed.'); };
   });
-  if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // Updates: look for one on opening and on coming back to the app, then switch to it at once unless a drive or a scan is going on.
+  if ('serviceWorker' in navigator) addEventListener('load', async () => {
+    const sw = navigator.serviceWorker, had = !!sw.controller, t0 = Date.now(); let fresh = false, last = Date.now(), touched = false; addEventListener('pointerdown', () => { touched = true; }, { once: true, capture: true });
+    const busy = () => !!document.querySelector('.kd') || !document.getElementById('stop')?.hidden || !!document.querySelector('dialog[open]'), go = () => { if (fresh && !busy()) location.reload(); };
+    const offer = () => { if (document.getElementById('newver')) return; const b = document.createElement('button'); b.id = 'newver'; b.textContent = 'New version ready. Tap to update'; b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 10px);z-index:50;padding:12px 20px;background:#e0233b;color:#fff;border:0;font:600 16px Barlow,sans-serif'; b.onclick = () => { b.textContent = 'Updating…'; location.reload(); }; document.body.append(b); };
+    sw.addEventListener('controllerchange', () => { if (!had || fresh) return; fresh = true; if (!touched && Date.now() - t0 < 25000) go(); offer(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) return go(); if (Date.now() - last > 60000) { last = Date.now(); reg?.update().catch(() => {}); } });
+    let reg = null; try { reg = await sw.register('sw.js', { updateViaCache: 'none' }); await reg.update(); } catch { /* offline: carry on with what is here */ }
+  });
 })();

@@ -4,13 +4,15 @@ import { clamp, lerp, damp, rng, U } from './shared.js';
 import { EXAMPLES } from './specs.js';
 import { carGeometry } from './world-props.js';
 import { W } from './world-mat.js';
-export function createTraffic(track, def, scene, propMat, make, seed) {
-  const MAX = 16, r = rng('traffic' + seed), lanes = def.lanes === 4 ? [[1.75, 1], [5.25, 1], [-1.75, -1], [-5.25, -1]] : [[def.laneW / 2, 1], [-def.laneW / 2, -1]], L = track.length, pool = [], list = [], group = new THREE.Group(); scene.add(group); let want = 0, own = [];
+import { shadowMaterial } from './body-mats.js';
+export function createTraffic(track, def, scene, propMat, make, seed, fleet) {
+  const fresh = fleet?.traffic(seed);
+  const MAX = 20, r = rng('traffic' + seed), lanes = def.lanes === 4 ? [[1.75, 1], [5.25, 1], [-1.75, -1], [-5.25, -1]] : [[def.laneW / 2, 1], [-def.laneW / 2, -1]], L = track.length, pool = [], list = [], group = new THREE.Group(); scene.add(group); let want = 0, own = [];
   const wrap = s => s < 0 ? s + L : s >= L ? s - L : s, rel = (a, b) => { let d = a - b; if (d > L / 2) d -= L; else if (d < -L / 2) d += L; return d; };
   const kinds = ['sedan', 'hatch', 'suv', 'ute', 'sedan', 'suv', 'hatch', 'classic'], paints = ['#d9dadb', '#0f1012', '#7d8287', '#3d4247', '#a11a1f', '#1c3f78', '#e8e9ea', '#24463a', '#b7bcc0', '#8a5a2a'];
   const stand = i => { const k = i % 3, g = carGeometry(k), m = new THREE.InstancedMesh(g, propMat, 1); m.setMatrixAt(0, new THREE.Matrix4()); g.setAttribute('aI', new THREE.InstancedBufferAttribute(new Float32Array([r(), 0, 0, 0]), 4)); m.frustumCulled = false; m.castShadow = true; own.push(g); const o = new THREE.Group(); o.add(m); return o; };
   for (let i = 0; i < MAX; i++) {
-    let g = null; try { g = make?.(EXAMPLES[kinds[i % kinds.length]], paints[r() * paints.length | 0]) || null; } catch (e) { console.warn('traffic car', e); } if (!g) g = stand(i);
+    let g = null; try { g = fresh ? fresh(shadowMaterial) : make?.(EXAMPLES[kinds[i % kinds.length]], paints[r() * paints.length | 0]) || null; } catch (e) { console.warn('traffic car', e); } if (!g) g = stand(i);
     const solid = g.children.find(o => o.castShadow) || g, b = new THREE.Box3().setFromObject(solid), hf = g.userData.half, hl = hf?.[0] ?? clamp((b.max.z - b.min.z) / 2 || 2.3, 1.2, 6), hw = hf?.[1] ?? clamp((b.max.x - b.min.x) / 2 || .9, .6, 1.3), h = clamp(b.max.y || 1.5, 1, 4); const zc = Number.isFinite(b.min.z) ? (b.max.z + b.min.z) / 2 : 0;
     g.visible = false; group.add(g); pool.push({ g, own: !!solid.geometry?.attributes.aTr, x: 0, z: 0, yaw: 0, speed: 0, halfL: hl, halfW: hw, h, zc, s: 0, ln: 0, d: 0, dir: 1, keen: .82 + r() * .3, acc: 0, brake: 0, loose: 0, vx: 0, vz: 0, wy: 0, on: false, spin: 0, off: 0 });
   }
@@ -41,7 +43,7 @@ export function createTraffic(track, def, scene, propMat, make, seed) {
           const q0 = track.at(c.s); c.s = wrap(c.s + c.dir * c.speed * dt / Math.max(.4, 1 - q0.curve * (c.d + c.off))); const back = Math.min(1, c.speed / 6); c.off = damp(c.off, 0, .9 * back, dt); const p1 = track.at(c.s), d = c.d + c.off + Math.sin(c.s * .021 + c.keen * 40) * .12; const nx = p1.x + p1.tz * d, nz = p1.z - p1.tx * d; c.x = damp(c.x, nx, 18, dt); c.z = damp(c.z, nz, 18, dt); if (Math.hypot(nx - c.x, nz - c.z) > 6) { c.x = nx; c.z = nz; }
           let yw = Math.atan2(p1.tx * c.dir, p1.tz * c.dir) - Math.sign(c.off) * c.dir * Math.min(.35, Math.abs(c.off) * .22) * back, e = yw - c.yaw; e -= Math.round(e / 6.28318) * 6.28318; c.yaw += e * (1 - Math.exp(-(Math.abs(e) > .3 ? .5 + 1.4 * back : 9) * dt)); if (Math.abs(e) > .5) c.speed = Math.min(c.speed, 3);
         }
-        c.spin += c.speed * dt / .33; const g = c.g; g.position.set(c.x - Math.sin(c.yaw) * c.zc, 0, c.z - Math.cos(c.yaw) * c.zc); g.rotation.set(clamp(-c.acc * .004, -.02, .03), c.yaw, 0); const ud = g.userData; ud.spin?.(c.spin); ud.setLights?.(Math.max(dark, .0), c.brake);
+        c.spin += c.speed * dt / .33; const g = c.g; g.position.set(c.x - Math.sin(c.yaw) * c.zc, 0, c.z - Math.cos(c.yaw) * c.zc); g.rotation.set(clamp(-c.acc * .004, -.02, .03), c.yaw, 0); const ud = g.userData; ud.spin?.(c.spin); ud.at?.(c.s); ud.lod?.(car ? (c.x - car.x) ** 2 + (c.z - car.z) ** 2 : 0, 1); ud.setLights?.(Math.max(dark, .0), c.brake);
         g.visible = !car || (c.x - car.x) ** 2 + (c.z - car.z) ** 2 < 420 * 420;
         const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw); q.setFromAxisAngle(up, c.yaw);
         if (!ud.ownLights) for (const [sx, end] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { const front = end > 0, lit = front ? (c.own ? 0 : dark) : (c.own ? 0 : dark * .5) + c.brake; if (lit < .05) continue; const lx = sx * c.halfW * .70, lz = end * (c.halfL - .07), y = c.h * (front ? .44 : .56); p3.set(c.x + lx * cy + lz * sy, y, c.z - lx * sy + lz * cy); s3.set(front ? .13 : .16, front ? .055 : .05, .05); mt.compose(p3, q, s3); lm.setMatrixAt(k, mt); front ? col.setRGB(13 * lit, 12.2 * lit, 10.8 * lit) : col.setRGB((1.6 * dark + 5.5 * c.brake), .06 * lit, .035 * lit); lm.setColorAt(k, col); k++; }

@@ -4,12 +4,14 @@ import { clamp, damp, rng, U } from './shared.js';
 import { EXAMPLES } from './specs.js';
 import { carGeometry } from './world-props.js';
 import { W } from './world-mat.js';
-export function createRoamTraffic(net, scene, propMat, make, seed) {
-  const MAX = 18, r = rng('roamtraffic' + seed), pool = [], list = [], group = new THREE.Group(), own = []; scene.add(group); let want = 0, started = false;
+import { shadowMaterial } from './body-mats.js';
+export function createRoamTraffic(net, scene, propMat, make, seed, fleet) {
+  const fresh = fleet?.traffic(seed);
+  const MAX = 26, r = rng('roamtraffic' + seed), pool = [], list = [], group = new THREE.Group(), own = []; scene.add(group); let want = 0, started = false;
   const kinds = ['sedan', 'hatch', 'suv', 'ute', 'sedan', 'suv', 'hatch', 'classic'], paints = ['#d9dadb', '#0f1012', '#7d8287', '#3d4247', '#a11a1f', '#1c3f78', '#e8e9ea', '#24463a', '#b7bcc0', '#8a5a2a'];
   const stand = i => { const g = carGeometry(i % 3), m = new THREE.InstancedMesh(g, propMat, 1); m.setMatrixAt(0, new THREE.Matrix4()); g.setAttribute('aI', new THREE.InstancedBufferAttribute(new Float32Array([r(), 0, 0, 0]), 4)); m.frustumCulled = false; m.castShadow = true; own.push(g); const o = new THREE.Group(); o.add(m); return o; };
   for (let i = 0; i < MAX; i++) {
-    let g = null; try { g = make?.(EXAMPLES[kinds[i % kinds.length]], paints[r() * paints.length | 0]) || null; } catch (e) { console.warn('traffic car', e); } if (!g) g = stand(i);
+    let g = null; try { g = fresh ? fresh(shadowMaterial) : make?.(EXAMPLES[kinds[i % kinds.length]], paints[r() * paints.length | 0]) || null; } catch (e) { console.warn('traffic car', e); } if (!g) g = stand(i);
     const solid = g.children.find(o => o.castShadow) || g, b = new THREE.Box3().setFromObject(solid), hf = g.userData.half, hl = hf?.[0] ?? clamp((b.max.z - b.min.z) / 2 || 2.3, 1.2, 6), hw = hf?.[1] ?? clamp((b.max.x - b.min.x) / 2 || .9, .6, 1.3), h = clamp(b.max.y || 1.5, 1, 4), zc = Number.isFinite(b.min.z) ? (b.max.z + b.min.z) / 2 : 0;
     g.visible = false; g.rotation.order = 'YXZ'; group.add(g); pool.push({ g, own: !!solid.geometry?.attributes.aTr, x: 0, y: 0, z: 0, yaw: 0, speed: 0, halfL: hl, halfW: hw, h, zc, e: null, dir: 1, ln: 0, rs: 0, turn: null, u: 0, tl: 0, B: new Float32Array(8), next: null, keen: .84 + r() * .28, acc: 0, brake: 0, loose: 0, vx: 0, vz: 0, wy: 0, on: false, spin: 0, off: 0, wait: 0, curve: 0, s: 0, d: 0 });
   }
@@ -26,7 +28,7 @@ export function createRoamTraffic(net, scene, propMat, make, seed) {
     update(dt, car) {
       const px = car?.x ?? 0, pz = car?.z ?? 0; let on = 0;
       for (const c of pool) if (c.on) { const d = Math.hypot(c.x - px, c.z - pz); if (on >= want || d > 520) { c.on = false; c.g.visible = false; if (c.turn?.lock === c) c.turn.lock = null; continue; } on++; }
-      if (car) for (const c of pool) { if (on >= want) break; if (c.on) continue; for (let t = 0; t < 5; t++) { const a = started ? r() * 6.283 : car.yaw + (r() - .5) * 3, d = started ? 230 + r() * 240 : 35 + r() * 300, n = net.nearest(px + Math.sin(a) * d, pz + Math.cos(a) * d); if (!n.e.T.pace || n.over > 60 || n.e.t1 - n.e.t0 < 20) continue; const X = n.x, Z = n.z; if (Math.hypot(X - px, Z - pz) < (started ? 170 : 24) || pool.some(o => o.on && Math.hypot(o.x - X, o.z - Z) < 16)) continue; put(c, n, r() < .5 ? 1 : -1); c.on = true; c.g.visible = true; on++; break; } } started = true;
+      if (car) for (const c of pool) { if (on >= want) break; if (c.on) continue; for (let t = 0; t < 5; t++) { const a = started ? r() * 6.283 : car.yaw + (r() - .5) * (on < 9 ? .5 : 3), d = started ? 230 + r() * 240 : on < 9 ? 20 + r() * 120 : 35 + r() * 300, n = net.nearest(px + Math.sin(a) * d, pz + Math.cos(a) * d); if (!n.e.T.pace || n.over > 60 || n.e.t1 - n.e.t0 < 20) continue; const X = n.x, Z = n.z; if (Math.hypot(X - px, Z - pz) < (started ? 170 : 24) || pool.some(o => o.on && Math.hypot(o.x - X, o.z - Z) < 16)) continue; put(c, n, r() < .5 ? 1 : -1); c.on = true; c.g.visible = true; on++; break; } } started = true;
       list.length = 0; let k = 0; const night = U.uNight.value, dark = Math.max(night, U.uRain.value * .6), pv = car?.speed ?? 0;
       for (const c of pool) {
         if (!c.on) continue; list.push(c); const ox = c.x, oz = c.z;
@@ -46,7 +48,7 @@ export function createRoamTraffic(net, scene, propMat, make, seed) {
           c.x = damp(c.x, nx, 20, dt); c.z = damp(c.z, nz, 20, dt); if (Math.hypot(nx - c.x, nz - c.z) > 6) { c.x = nx; c.z = nz; } let e = yw - c.yaw; e -= Math.round(e / 6.28318) * 6.28318; c.yaw += e * (1 - Math.exp(-9 * dt));
         }
         const f = Math.sin(c.yaw), gz = Math.cos(c.yaw), yf = net.height(c.x + f * 1.3, c.z + gz * 1.3), yr = net.height(c.x - f * 1.3, c.z - gz * 1.3), yl = net.height(c.x + gz * .8, c.z - f * .8), yb = net.height(c.x - gz * .8, c.z + f * .8); c.y = (yf + yr) / 2;
-        c.spin += c.speed * dt / .33; const G = c.g; G.position.set(c.x - f * c.zc, c.y, c.z - gz * c.zc); G.rotation.set(clamp(-c.acc * .004, -.02, .03) - Math.atan2(yf - yr, 2.6), c.yaw, Math.atan2(yl - yb, 1.6)); const ud = G.userData; ud.spin?.(c.spin); ud.setLights?.(dark, c.brake);
+        c.spin += c.speed * dt / .33; const G = c.g; G.position.set(c.x - f * c.zc, c.y, c.z - gz * c.zc); G.rotation.set(clamp(-c.acc * .004, -.02, .03) - Math.atan2(yf - yr, 2.6), c.yaw, Math.atan2(yl - yb, 1.6)); const ud = G.userData; ud.spin?.(c.spin); ud.lod?.((c.x - px) ** 2 + (c.z - pz) ** 2, 1); ud.setLights?.(dark, c.brake);
         G.visible = (c.x - px) ** 2 + (c.z - pz) ** 2 < 330 * 330;
         if (!ud.ownLights) { q.setFromEuler(G.rotation); for (const [sx, end] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { const front = end > 0, lit = front ? (c.own ? 0 : dark) : (c.own ? 0 : dark * .5) + c.brake; if (lit < .05) continue; const lx = sx * c.halfW * .70, lz = end * (c.halfL - .07); p3.set(c.x + lx * gz + lz * f, c.y + c.h * (front ? .44 : .56) + (yf - yr) / 2.6 * lz, c.z - lx * f + lz * gz); s3.set(front ? .13 : .16, front ? .055 : .05, .05); mt.compose(p3, q, s3); lm.setMatrixAt(k, mt); front ? col.setRGB(13 * lit, 12.2 * lit, 10.8 * lit) : col.setRGB((1.6 * dark + 5.5 * c.brake), .06 * lit, .035 * lit); lm.setColorAt(k, col); k++; } }
       }
