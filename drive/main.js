@@ -7,6 +7,7 @@ import { defaultSettings, QUALITY, WEATHERS, CAMERAS } from './settings.js';
 import { createSky } from './sky.js';
 import { createPost, crispTextures } from './post.js';
 import { createWorld } from './world.js';
+import { createProbe } from './world-probe.js';
 import { createBody, createTrafficCar, bodyFromGLB } from './body.js';
 import { createCabin } from './cabin.js';
 import { createPhysics } from './physics.js';
@@ -23,7 +24,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   let dead = false, paused = true, raf = 0; const stops = [];
   const canvas = document.createElement('canvas');
   const state = { camera: settings.camera, fps: 60, lap: { time: 0, best: 0, last: 0, n: 0, started: false }, shake: 0, garage: false, engine: settings.ignition === false ? 'on' : 'off', engT: 9, startCam: null }; // engine: off, acc (dash awake), crank, on
-  let phys, audio, body, cabin, world, sky, post, fx, renderer, ui, scene, cam, garage = null, built = '', q, auto = settings.quality === 'auto', qName = auto ? guess() : settings.quality, dyn = 1;
+  let phys, audio, body, cabin, world, sky, post, fx, renderer, ui, scene, cam, garage = null, probe = null, built = '', q, auto = settings.quality === 'auto', qName = auto ? guess() : settings.quality, dyn = 1;
 
   // the panels come first so there is something to look at while the rest is built
   const trackStub = { length: 1, mini: new Float32Array(0) };
@@ -45,7 +46,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     await say(.64, 'Fitting the interior'); cabin = createCabin(withCustom(spec, custom), custom, { quality: qName }); (body.fromGLB ? body.root : body.sprung).add(cabin.root);
     await say(.74, 'Tuning to the real figures'); phys = createPhysics(spec, custom); phys.assists = settings.assists;
     fx = createFX(scene, { count: Math.round(900 * q.particles) }); fx.setLevel(q.particles); fx.setDustColor(DUST[settings.map]);
-    post = createPost(renderer); post.setQuality(q); post.set(settings);
+    post = createPost(renderer); post.setQuality(q); probe = createProbe(renderer, scene); probe.setQuality(qName); post.set(settings);
     await say(.8, 'Recording the engine'); audio = createAudio(spec, custom); audio.set(settings); if (state.engine === 'off') audio.hold();
     place(); setCam(state.camera); world.traffic?.setDensity(settings.traffic); ui.setTrack?.(world.track); ui.setWorld?.(world);
     await say(.88, 'Warming up'); sky.update(.016, cam, body.root.position); moveCam(1, true); world.update(.016, cam, carInfo());
@@ -89,8 +90,8 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     if ('shadows' in p && renderer) { renderer.shadowMap.enabled = settings.shadows; scene.traverse(o => { for (const m of [].concat(o.material || [])) m.needsUpdate = true; }); }
     post?.set(settings); audio?.set(settings); if (p.theme) garage?.setTheme(p.theme); if ('bars' in p) bars(); if ('scale' in p) resize();
   }
-  function applyQuality() { q = tuned(qName); if (!post) return; post.setQuality(q); sky.setQuality?.(qName); world.setQuality?.(qName); fx.setLevel(q.particles); resize(); }
-  async function reloadMap() { if (state.loading) return; state.loading = true; pause(true); try { await say(.1, 'Building the new map'); world.dispose(); await tick(); world = await createWorld(renderer, scene, { map: settings.map, seed: 'kerbside-' + settings.map, quality: qName, makeTrafficCar: createTrafficCar }); aimSun(); fx.setDustColor(DUST[settings.map]); world.traffic?.setDensity(settings.traffic); ui.setTrack?.(world.track); ui.setWorld?.(world); state.lap = { time: 0, best: 0, last: 0, n: 0, started: false }; place(); first = true; moveCam(1, true); world.update(.016, cam, carInfo()); try { await renderer.compileAsync(scene, cam); } catch { } frame(.016); ui.setLoading?.(1, ''); } catch (e) { if (e?.code !== 'cancelled') { console.error(e); ui.error?.("That map didn't load.", reloadMap); } } state.loading = false; }
+  function applyQuality() { q = tuned(qName); if (!post) return; probe?.setQuality(qName); post.setQuality(q); sky.setQuality?.(qName); world.setQuality?.(qName); fx.setLevel(q.particles); resize(); }
+  async function reloadMap() { if (state.loading) return; state.loading = true; pause(true); try { await say(.1, 'Building the new map'); probe?.reset(); world.dispose(); await tick(); world = await createWorld(renderer, scene, { map: settings.map, seed: 'kerbside-' + settings.map, quality: qName, makeTrafficCar: createTrafficCar }); aimSun(); fx.setDustColor(DUST[settings.map]); world.traffic?.setDensity(settings.traffic); ui.setTrack?.(world.track); ui.setWorld?.(world); state.lap = { time: 0, best: 0, last: 0, n: 0, started: false }; place(); first = true; moveCam(1, true); world.update(.016, cam, carInfo()); try { await renderer.compileAsync(scene, cam); } catch { } frame(.016); ui.setLoading?.(1, ''); } catch (e) { if (e?.code !== 'cancelled') { console.error(e); ui.error?.("That map didn't load.", reloadMap); } } state.loading = false; }
   let rebuildT = 0;
   async function rebuild() {
     const k = structKey(custom); if (k === built || dead || body.fromGLB) return; built = k; const sp = withCustom(spec, custom), nb = await createBody(sp, custom, { quality: qName }); if (dead || k !== structKey(custom)) { nb.dispose(); return rebuild(); }
@@ -198,11 +199,11 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     }
     state.shake = damp(state.shake, 0, 5, dt); state.rough = wp[0].rough + wp[1].rough; sync(paused ? 0 : dt); if (!paused) fx.update(dt, phys.s, wp, L.tyreW);
   }
-  const hideRefl = [], pinfo = { dt: 0, car: { speed: 0, nitro: 0, cockpit: false }, sky: null };
+  const hideRefl = [], probeHide = [], pinfo = { dt: 0, car: { speed: 0, nitro: 0, cockpit: false }, sky: null };
   function frame(dt) {
     renderer.info.reset();
-    if (state.garage === 'room') { gview.orbit = orbit.g || 0; U.uStreet.value.x = 0; garage.update(dt, gview); pinfo.dt = dt; pinfo.car.speed = pinfo.car.nitro = 0; pinfo.car.cockpit = false; pinfo.car.mat = body.root.matrixWorld; pinfo.sky = garage.sky; post.render(garage.scene, garage.camera, pinfo); uiIn.s = phys.s; ui.update(dt, uiIn); return; } moveCam(dt); sky.update(dt, cam, body.root.position); world.update(paused ? 0 : dt, cam, carInfo());
-    const inside = state.camera === 'cockpit' && !state.garage; if (settings.reflections) { hideRefl.length = 0; hideRefl.push(cabin.root, fx.mesh, fx.skids); world.beforeRender(cam, hideRefl); } else U.uReflOn.value = 0;
+    if (state.garage === 'room') { gview.orbit = orbit.g || 0; U.uStreet.value.x = 0; U.uCubeK.value.x = 0; garage.update(dt, gview); pinfo.dt = dt; pinfo.car.speed = pinfo.car.nitro = 0; pinfo.car.cockpit = false; pinfo.car.mat = body.root.matrixWorld; pinfo.sky = garage.sky; post.render(garage.scene, garage.camera, pinfo); uiIn.s = phys.s; ui.update(dt, uiIn); return; } moveCam(dt); sky.update(dt, cam, body.root.position); world.update(paused ? 0 : dt, cam, carInfo());
+    const inside = state.camera === 'cockpit' && !state.garage; if (probe && !state.garage && settings.reflections) { probeHide.length = 0; probeHide.push(body.root, cabin.root, fx.mesh, fx.skids); probe.update(body.root.position, probeHide, world.probeLite || [], qName === 'ultra' ? 2 : 1); } else U.uCubeK.value.x = 0; if (settings.reflections) { hideRefl.length = 0; hideRefl.push(cabin.root, fx.mesh, fx.skids); world.beforeRender(cam, hideRefl); } else U.uReflOn.value = 0;
     if (inside) cabin.renderMirror?.(renderer, scene, body.root);
     pinfo.dt = dt; pinfo.car.speed = phys.s.speed; pinfo.car.nitro = phys.s.nitroOn ? 1 : 0; pinfo.car.cockpit = inside; pinfo.car.mat = body.root.matrixWorld; pinfo.sky = sky; post.render(scene, cam, pinfo); fx.clearRanges();
     if (sky.flash.id !== state.bolt) { state.bolt = sky.flash.id; if (!paused && state.bolt) audio.thunder(sky.flash.delay, sky.flash.strength); }
@@ -237,14 +238,14 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   }
   let lastT = 0;
   function loop(t) { if (dead) return; raf = requestAnimationFrame(loop); const ms = Math.min(100, t - lastT || 16); lastT = t; if (state.loading) return; const dt = Math.min(.05, ms / 1000); step(dt); frame(dt); pace(ms); }
-  function exit() { if (dead === true) return; dead = true; cancelAnimationFrame(raf); for (const f of stops) f(); audio?.stop(); if (garage) { try { closeGarage(); garage.dispose(); } catch (e) { console.warn(e); } } ui.dispose(); cabin?.dispose(); body?.dispose(); fx?.dispose(); world?.dispose(); post?.dispose(); sky?.dispose(); if (scene) disposeTree(scene); renderer?.dispose(); renderer?.forceContextLoss(); onExit?.(); }
+  function exit() { if (dead === true) return; dead = true; cancelAnimationFrame(raf); for (const f of stops) f(); audio?.stop(); if (garage) { try { closeGarage(); garage.dispose(); } catch (e) { console.warn(e); } } ui.dispose(); cabin?.dispose(); body?.dispose(); fx?.dispose(); probe?.dispose(); world?.dispose(); post?.dispose(); sky?.dispose(); if (scene) disposeTree(scene); renderer?.dispose(); renderer?.forceContextLoss(); onExit?.(); }
   const on = (o, e, f) => { o.addEventListener(e, f); stops.push(() => o.removeEventListener(e, f)); };
   const ro = new ResizeObserver(() => { ui.layout?.(); resize(); }); ro.observe(host); stops.push(() => ro.disconnect());
   on(document, 'visibilitychange', () => { if (document.hidden && !paused) action('pause'); });
   { let px = 0, py = 0, id = null; on(canvas, 'pointerdown', e => { if (!state.garage && !xr) return; id = e.pointerId; px = e.clientX; py = e.clientY; orbit.hold = true; }); on(canvas, 'pointermove', e => { if (e.pointerId !== id) return; const a = ui.toLocal(px, py), b = ui.toLocal(e.clientX, e.clientY), r = [b[0] - a[0], b[1] - a[1]]; xo += r[0] * .008; orbit.a -= r[0] * .008; orbit.g = (orbit.g || 0) - r[0] * .008; orbit.h = clamp(orbit.h + r[1] * .005, .02, 1.1); px = e.clientX; py = e.clientY; }); on(window, 'pointerup', e => { if (e.pointerId === id) { id = null; orbit.hold = false; } }); }
   await boot(); if (dead) return null;
   raf = requestAnimationFrame(t => { lastT = t; loop(t); });
-  const api = { exit, action, get stats() { return { fps: state.fps, quality: qName, dyn, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, ...phys.s }; }, _: { get phys() { return phys; }, get post() { return post; }, get world() { return world; }, get sky() { return sky; }, get body() { return body; }, get cabin() { return cabin; }, ui, cam, scene, renderer, setSettings, setCustom, setCam, step, frame, state, stopLoop() { cancelAnimationFrame(raf); dead = 'held'; }, resize, post } };
+  const api = { exit, action, get stats() { return { fps: state.fps, quality: qName, dyn, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, ...phys.s }; }, _: { get phys() { return phys; }, get post() { return post; }, get world() { return world; }, get sky() { return sky; }, get body() { return body; }, get cabin() { return cabin; }, get probe() { return probe; }, get q() { return qName; }, ui, cam, scene, renderer, setSettings, setCustom, setCam, step, frame, state, stopLoop() { cancelAnimationFrame(raf); dead = 'held'; }, resize, post } };
   return api;
 }
 export { EXAMPLES, cleanSpec, defaultCustom, defaultSettings };

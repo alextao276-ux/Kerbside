@@ -41,8 +41,16 @@ export function makeTextures(renderer) {
 }
 
 // Uniforms owned by the world, shared by reference between all its materials.
+const blankArray = () => { const t = new THREE.DataArrayTexture(new Uint8Array([128, 128, 128, 255]), 1, 1, 1); t.needsUpdate = true; return t; };
+let photos = null;
+export function loadPhotos() {
+  return photos ??= (async () => {
+    const get = async (n, s, srgb) => { let r = await fetch(new URL('../art/' + n, import.meta.url)).catch(() => null); if (!r?.ok) r = await fetch('art/' + n); if (!r.ok) throw Error(n); const b = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none' }), c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, b.width, b.height).data, t = new THREE.DataArrayTexture(new Uint8Array(d.buffer), s, s, 4); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+    const [c, n] = await Promise.all([get('ground-c.webp', 1024, true), get('ground-n.webp', 512, false)]); W.tPh.value = c; W.tPn.value = n; W.uPh.value = 1;
+  })().catch(e => { console.warn('ground photos unavailable', e); photos = null; });
+}
 export const W = {
-  uT: { value: 0 }, tNoise: { value: null }, tAsph: { value: null }, tTurf: { value: null }, tRock: { value: null }, tBrick: { value: null }, tWater: { value: null }, tCaus: { value: null }, uLampG: { value: new THREE.Vector4(0, 0, 0, 0) }, tSigns: { value: null }, tAtlas: { value: null }, uRockT: { value: 0 }, uSeaX: { value: 1e9 }, // ripple light only reaches this far inland
+  uT: { value: 0 }, tNoise: { value: null }, tAsph: { value: null }, tTurf: { value: null }, tRock: { value: null }, tBrick: { value: null }, tWater: { value: null }, tCaus: { value: null }, uLampG: { value: new THREE.Vector4(0, 0, 0, 0) }, tSigns: { value: null }, tAtlas: { value: null }, uRockT: { value: 0 }, tPh: { value: blankArray() }, tPn: { value: blankArray() }, uPh: { value: 0 }, uSeaX: { value: 1e9 }, // ripple light only reaches this far inland
   uLampTex: { value: null }, uLamp: { value: new THREE.Vector4(1, 30, 0, 1000) }, // count, spacing, brightness now, lap length
   uLampCol: { value: new THREE.Color(1, .72, .42) },
   uTraf: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -999, 0, 1)) }, // nearest traffic: x, z, heading
@@ -126,7 +134,7 @@ export function worldMat(mat, key, { vPars = '', vMain = '', vWorld = '', pars =
         vec3 fs=mix(vec3(.04),diffuseColor.rgb,metalnessFactor);reflectedLight.directSpecular+=ls*fs*(${ground ? '1.' : '1.+0.'});
         reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao;
         ${refl ? 'if(reflK*uReflOn>.003){vec3 m=planar(vWp,N,reflR,reflW,reflS);float nv=max(dot(N,V),0.),f=.02+.98*pow(1.-nv,5.);f*=1.-.6*reflR;reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,m*f,reflK*uReflOn);}' : ''}
-        ${leaf ? `
+        ${leaf ? `reflectedLight.indirectDiffuse*=1.35; reflectedLight.indirectSpecular*=.16; reflectedLight.directSpecular*=.35; // leaves are waxy, not glass
         #if NUM_DIR_LIGHTS > 0
           vec3 Ls=normalize((vec4(directLight.direction,0.)*viewMatrix).xyz); float thru=pow(clamp(dot(-V,normalize(Ls+N*.25)),0.,1.),5.)*1.5+clamp(-dot(N,Ls)*.6+.35,0.,1.)*.55; // light coming through the leaf
           reflectedLight.directDiffuse+=directLight.color*leaf*thru*RECIPROCAL_PI*1.5;

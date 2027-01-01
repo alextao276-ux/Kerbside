@@ -137,7 +137,7 @@ void main(){vec2 s=(vUv-uJ)/uIn,t=floor(s)+.5,f=s-t;vec3 c=vec3(0.),m=vec3(0.),v
 const GRADES = {
   cinema: [[1.025, 1, .972], [-.008, .004, .012], [.024, .010, -.020], 1.02, .12, 0, 1.10],
   neon: [[.98, .97, 1.12], [.012, -.014, .075], [.05, -.012, .05], 1.3, .34, 0, 1.04],
-  natural: [[1, 1, 1], [0, .001, .003], [.004, .002, -.004], 1, .05, 0, 1.08],
+  natural: [[1.005, 1, .995], [0, .001, .003], [.004, .002, -.004], 1.05, .14, 0, 1.08],
   film: [[1.03, 1, .95], [-.03, .035, .06], [.05, .02, -.05], .96, .3, 0, 1.03],
   cool: [[.93, 1, 1.11], [-.02, .01, .06], [-.02, .005, .03], .95, .18, 0, 1],
   warm: [[1.12, 1, .86], [.03, .006, -.02], [.06, .02, -.06], 1.1, .14, 0, 1],
@@ -218,7 +218,7 @@ export function createPost(renderer) {
       const map = s?.shadow?.map; u.uHasS.value = map && s.shadow.intensity > 0 ? 1 : 0; u.tS.value = map ? map.texture : black; if (map) u.uSM.value.copy(s.shadow.matrix);
       v.copy(camP).addScaledVector(dir, 1000).applyMatrix4(camera.matrixWorldInverse); const ahead = -v.z / 1000; v.applyMatrix4(camera.projectionMatrix); const vis = (st.sunVisible || 0) * clamp(ahead * 3 - .3, 0, 1);
       u.uSunS.value.set(v.x * .5 + .5, v.y * .5 + .5, vis > .01 ? vis * (.085 + Math.min(fogD * 15, .24)) : 0, 0);
-      const c = U.uSunColor.value; cu.uShaft.value.set(c.r, c.g, c.b); const b = 2.6 + (st.night || 0) * 1.5; cu.uBeam.value.set(b, b * .97, b * .9);
+      const c = U.uSunColor.value; { const k = .42 + .58 * clamp((st.fog || 0) + (st.haze || 0), 0, 1); cu.uShaft.value.set(c.r * k, c.g * k, c.b * k); } const b = 2.6 + (st.night || 0) * 1.5; cu.uBeam.value.set(b, b * .97, b * .9);
       draw(half, a1); const du = blur.uniforms; du.tA.value = a1.texture; du.uDir.value.set(1.2 / a1.width, 0); draw(blur, a2); du.tA.value = a2.texture; du.uDir.value.set(0, 1.2 / a1.height); draw(blur, a1); tA.value = a1.texture;
     }
     if (bl.length) {

@@ -1,6 +1,6 @@
 // Materials for the car: layered paint, one attribute-driven material for every trim part (so all of it is a single draw), glass, tyre, blur disc, contact shadow, glow, flames.
 import * as THREE from 'three';
-import { U, NOISE, STREET, streetU, patch, markCar, rng } from './shared.js';
+import { U, NOISE, STREET, PROBE, streetU, probeU, probed, patch, markCar, rng } from './shared.js';
 
 const col = h => new THREE.Color(h);
 const BUMP = /* glsl */`
@@ -14,22 +14,22 @@ export function flakes() {
   flakeTex = new THREE.DataTexture(d, N, N); flakeTex.wrapS = flakeTex.wrapT = THREE.RepeatWrapping; flakeTex.magFilter = THREE.LinearFilter; flakeTex.minFilter = THREE.LinearMipmapLinearFilter; flakeTex.generateMipmaps = true; flakeTex.anisotropy = 4; flakeTex.needsUpdate = true; return flakeTex;
 }
 const FINISH = {
-  gloss:    { metalness: 0, roughness: .42, clearcoat: 1, clearcoatRoughness: .02, flake: .1, pearl: 0 },
-  metallic: { metalness: .62, roughness: .36, clearcoat: 1, clearcoatRoughness: .025, flake: 1, pearl: 0 },
-  pearl:    { metalness: .30, roughness: .34, clearcoat: 1, clearcoatRoughness: .02, flake: .55, pearl: 1 },
+  gloss:    { metalness: 0, roughness: .55, clearcoat: 1, clearcoatRoughness: .012, flake: 0, pearl: 0 },
+  metallic: { metalness: .34, roughness: .46, clearcoat: 1, clearcoatRoughness: .014, flake: .8, pearl: 0 },
+  pearl:    { metalness: .22, roughness: .42, clearcoat: 1, clearcoatRoughness: .013, flake: .45, pearl: 1 },
   matte:    { metalness: .10, roughness: .50, clearcoat: .45, clearcoatRoughness: .30, flake: .15, pearl: 0 },
   chrome:   { metalness: 1, roughness: .055, clearcoat: .3, clearcoatRoughness: .02, flake: 0, pearl: 0 },
 };
 export function paintMaterial(lines) {
   const m = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide }), u = m.userData.u = { uLines: { value: lines }, uSkinN: { value: null }, uSkinOn: { value: 0 }, uRoofX: { value: 9 }, uFlakeT: { value: flakes() }, uFlake: { value: 0 }, uPearl: { value: 0 }, uPeel: { value: 1 }, uStripe: { value: 0 }, uStripeC: { value: new THREE.Color(1, 1, 1) }, uSideY: { value: new THREE.Vector2(.3, .4) }, uSpeed: { value: 0 }, uCarT: { value: 0 }, uReg: { value: new THREE.Vector4(1, .8, 1.3, 4.5) }, uRoofC: { value: new THREE.Vector4() }, uHoodC: { value: new THREE.Vector4() }, uWrap: { value: 0 }, uWA: { value: new THREE.Color() }, uWB: { value: new THREE.Color() }, uWS: { value: 1 } };
-  patch(m, 'kbpaint7', s => {
-    streetU(s);
+  patch(m, 'kbpaint8', s => {
+    streetU(s); probeU(s);
     Object.assign(s.uniforms, u, { uWet: U.uWet, uRain: U.uRain, uSnow: U.uSnow, uTime: U.uTime });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aLuv; attribute float aAo; varying vec2 vLuv; varying vec3 vObj; varying vec3 vON; varying float vAo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLuv=aLuv; vObj=position; vON=normal; vAo=aAo;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec2 vLuv; varying vec3 vObj; varying vec3 vON; varying float vAo;
 uniform sampler2D uLines, uFlakeT, uSkinN; uniform float uSkinOn, uRoofX; uniform mat3 normalMatrix; uniform float uFlake,uPearl,uPeel,uStripe,uWet,uRain,uSnow,uTime,uSpeed; uniform vec3 uStripeC,uWA,uWB; uniform vec2 uSideY; uniform vec4 uReg,uRoofC,uHoodC; uniform float uWrap,uWS;
-${NOISE}${BUMP}${STREET}
+${NOISE}${BUMP}${STREET}${PROBE}
 float kbN3(vec3 p){ return mix(vnoise(p.xy+floor(p.z)*7.3),vnoise(p.xy+(floor(p.z)+1.)*7.3),smoothstep(0.,1.,fract(p.z))); }
 float kbLine, kbBack, kbBead, kbDirt; vec3 kbA; vec2 kbP;
 vec2 kbDrops(vec2 p, float dens, out float cov){ vec2 i=floor(p), f=fract(p)-.5; vec2 r=h22(i); vec2 o=f-(r-.5)*.5; float rad=.12+.26*r.x*r.y; float d=length(o); cov=step(r.y,dens)*smoothstep(rad,rad*.72,d); return cov*o/rad; }`)
@@ -68,7 +68,7 @@ if (uSkinOn > .5 && vLuv.x >= 0.) { vec3 sN = texture2D(uSkinN, vLuv).xyz; if (d
 vec3 kbGeoN = normal; vec4 fk = texture2D(uFlakeT, kbP*7.);
 { float hL = -kbLine*.0018; normal = kbBump(-vViewPosition, normal, vec2(dFdx(hL),dFdy(hL))); }
 vec3 kbLN = normal;
-if (uFlake > .001 && kbBack < .5) { vec3 tn = normalize(cross(normal, vec3(.13,.97,.21))), bn = cross(normal, tn); vec2 q = (texture2D(uFlakeT, kbP*2.6).rg-.5)*.55+(fk.rg-.5)*.45; normal = normalize(normal + (tn*q.x+bn*q.y)*uFlake*.42); }`)
+if (uFlake > .001 && kbBack < .5) { vec3 tn = normalize(cross(normal, vec3(.13,.97,.21))), bn = cross(normal, tn); vec2 fp = kbP*19.; float ff = 1.-smoothstep(.25,1.1,max(length(dFdx(fp)),length(dFdy(fp)))*256.*.5); vec2 q = (texture2D(uFlakeT, fp).rg-.5); normal = normalize(normal + (tn*q.x+bn*q.y)*uFlake*.34*ff); }`)
       .replace('#include <clearcoat_normal_fragment_begin>', `#ifdef USE_CLEARCOAT
 vec3 clearcoatNormal = kbLN;
 { float hp = texture2D(uFlakeT, kbP*1.3).b*.00016*uPeel; clearcoatNormal = kbBump(-vViewPosition, clearcoatNormal, vec2(dFdx(hp),dFdy(hp)));
@@ -78,12 +78,19 @@ if (wetN > .02 && kbBack < .5) { float fade = 1.-smoothstep(.006,.022,length(fwi
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 float kbNV = saturate(dot(kbGeoN, normalize(vViewPosition)));
 // flake paint goes deep at the edges and lights up face-on; every colour gets a little of it
-{ float fl = clamp(uFlake*1.1+.12,0.,1.); material.diffuseColor *= mix(1., mix(1.22,.42,pow(1.-kbNV,1.35)), fl); material.specularColor *= mix(1., mix(1.12,.62,pow(1.-kbNV,1.6)), fl*(1.-kbBack)); }
+{ float fl = clamp(uFlake*1.1+.10,0.,1.), ev = pow(1.-kbNV,1.5); vec3 dc = material.diffuseColor; // looking in at a slant means looking through more pigment: the colour deepens and grows richer, never greyer
+ material.diffuseColor = mix(dc, dc*mix(vec3(1.16),pow(max(dc,vec3(1e-3))/max(max(dc.r,max(dc.g,dc.b)),1e-3),vec3(.6))*.52,ev), fl); material.specularColor *= mix(1., mix(1.10,.60,ev), fl*(1.-kbBack));
+#ifdef USE_CLEARCOAT
+ material.clearcoatF0 = vec3(.062);
+#endif
+}
 if (uPearl > 0.) { float f = pow(1.-kbNV, 2.2); material.diffuseColor = mix(material.diffuseColor, material.diffuseColor.gbr*.55+vec3(.06,.05,.12), f*.55*uPearl); material.specularColor = mix(material.specularColor, vec3(.55,.42,.85), f*.35*uPearl); }
 material.clearcoat *= (1.-kbBack)*(1.-kbLine)*(1.-kbDirt*.75)*(1.-sn);`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 #ifdef USE_CLEARCOAT
-{ vec3 wP = cameraPosition + (vec4(-vViewPosition,0.)*viewMatrix).xyz, wR = inverseTransformDirection(reflect(-geometryViewDir, geometryClearcoatNormal), viewMatrix); vec4 sr = kbStreet(wP, wR); clearcoatRadiance = mix(clearcoatRadiance, sr.rgb, sr.a); radiance = mix(radiance, sr.rgb, sr.a*.55); }
+{ vec3 wP = cameraPosition + (vec4(-vViewPosition,0.)*viewMatrix).xyz, wR = inverseTransformDirection(reflect(-geometryViewDir, geometryClearcoatNormal), viewMatrix); 
+ if(uCubeK.x>.01){ vec3 wB = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix); clearcoatRadiance = mix(clearcoatRadiance, kbProbe(wP,wR,material.clearcoatRoughness), uCubeK.x*(1.-smoothstep(.38,.72,material.clearcoatRoughness))); radiance = mix(radiance, kbProbe(wP,wB,material.roughness), uCubeK.x*(1.-smoothstep(.5,.85,material.roughness))); }
+ else { vec4 sr = kbStreet(wP, wR); clearcoatRadiance = mix(clearcoatRadiance, sr.rgb, sr.a); radiance = mix(radiance, sr.rgb, sr.a*.55); } }
 #endif`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 if (uFlake > .02 && kbBack < .5) { // single flakes that catch the sun and the lamps
@@ -110,7 +117,7 @@ export const CH = { none: 0, head: 1, drl: 2, tail: 3, brake: 4, reverse: 5, ind
 export const PAT = { none: 0, slats: 1, hex: 2, bars: 3, carbon: 4, prism: 5, disc: 6, fine: 7, flute: 8 };
 export function trimMaterial(shared) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 1 });
-  patch(m, 'kbtrim4', s => {
+  patch(m, 'kbtrim5', s => {
     Object.assign(s.uniforms, shared, { uWet: U.uWet, uSnow: U.uSnow, uSunDir: U.uSunDir, uSunColor: U.uSunColor });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat; attribute vec2 aPat; uniform float uCh[12]; uniform vec3 uTintRim, uTintCal, uTintPaint; varying vec4 vMat; varying vec2 vPat; varying vec3 vObj; varying vec3 vON; varying float vEm;')
       .replace('#include <color_vertex>', '#include <color_vertex>\nint ch=int(aMat.z+.5); vMat=aMat; vPat=aPat; vEm = ch>0&&ch<9 ? uCh[ch]*aMat.w : 0.; if(ch==9) vColor.rgb*=uTintRim; if(ch==10) vColor.rgb*=uTintCal; if(ch==11) vColor.rgb*=uTintPaint;')
@@ -140,6 +147,7 @@ float sn=uSnow*smoothstep(.7,.95,vON.y)*.7*step(vPat.x,.5)*step(vMat.w,.001); di
 { float hl=step(.5,vMat.z)*step(vMat.z,2.5), tl=step(2.5,vMat.z)*step(vMat.z,4.5); totalEmissiveRadiance += mix(diffuseColor.rgb, uLampC*max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)), hl*step(min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)),max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)))*(1.-step(.6,1.-min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b))/max(.001,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))))))*vEm*(1.-hl*uSmoke.x*.55)*(1.-tl*uSmoke.y*.6); }
 if(vMat.z>2.5&&vMat.z<4.5){ vec3 sd=normalize((viewMatrix*vec4(uSunDir,0.)).xyz); float bk=pow(saturate(dot(normalize(vViewPosition),-sd)*.5+.5),3.)+.35*saturate(dot(normal,sd)*.6+.4); totalEmissiveRadiance += diffuseColor.rgb*diffuseColor.r*uSunColor*bk*.10; }`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nif(vPat.x<5.5||vPat.x>6.5){ reflectedLight.indirectDiffuse*=vPat.y; reflectedLight.indirectSpecular*=vPat.y*(1.-kbHole); reflectedLight.directDiffuse*=mix(vPat.y,1.,.5); reflectedLight.directSpecular*=mix(vPat.y,1.,.4)*(1.-kbHole); }');
+    probed(s);
   });
   return markCar(m);
 }
@@ -148,7 +156,7 @@ export function glassMaterial(shared) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, roughness: .015, metalness: 0, depthWrite: false, envMapIntensity: 1 });
   m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
   const u = m.userData.u = { uTint: { value: .35 }, uInside: { value: 0 } };
-  patch(m, 'kbglass4', s => {
+  patch(m, 'kbglass5', s => {
     Object.assign(s.uniforms, shared, u, { uRain: U.uRain, uWet: U.uWet, uTime: U.uTime });
     // aGl = kind (0 screen, 1 side/rear window, 2 clear lens, 3 red lens), distance to the edge, light channel, emission
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aGl; uniform float uCh[12]; varying vec4 vGl; varying vec3 vObj; varying vec3 vON; varying float vEm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj=position; vON=normal; vGl=aGl; vEm=uCh[int(aGl.z+.5)]*aGl.w;');
@@ -170,6 +178,7 @@ a=clamp(a+fr*(1.-uInside*.8)*.9+kbWat*.12,0.,1.);
 if(k>2.5){ gl_FragColor=vec4(body+spec+diffuseColor.rgb*vEm*(1.-uSmoke.y*.6), a); }
 else gl_FragColor=vec4(body+spec+(k>1.5?uLampC*vEm*(1.-uSmoke.x*.55):vec3(0.)), a);
 }`).replace('#include <premultiplied_alpha_fragment>', '');
+    probed(s);
   });
   return m;
 }

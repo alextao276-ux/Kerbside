@@ -130,7 +130,7 @@ export function propMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   return worldMat(m, 'prop', {
     inst: true, uniforms: { tAtlas: W.tAtlas, tRock: W.tRock, tAsph: W.tAsph, tSigns: W.tSigns, uRockT: W.uRockT }, vPars: 'attribute vec3 aC; attribute vec4 aP; varying vec3 vC,vO; varying vec4 vP; varying vec2 vU;', vMain: 'vC=aC;vP=aP;vU=uv;vO=position;',
-    pars: `varying vec3 vC,vO; varying vec4 vP; varying vec2 vU; uniform sampler2D tAtlas,tRock,tAsph,tSigns; uniform float uRockT; ${WEATHER}
+    pars: `varying vec3 vC,vO; varying vec4 vP; varying vec2 vU; uniform sampler2D tAtlas,tRock,tAsph,tSigns; uniform mediump sampler2DArray tPh,tPn; uniform float uPh; uniform float uRockT; ${WEATHER}
     vec3 paintOf(float h){float a=fract(h*7.13);vec3 c=a<.2?vec3(.62,.63,.63):a<.36?vec3(.015,.016,.018):a<.5?vec3(.14,.15,.16):a<.62?vec3(.34,.36,.38):a<.72?vec3(.30,.02,.018):a<.82?vec3(.02,.07,.20):a<.90?vec3(.05,.11,.08):a<.95?vec3(.42,.22,.03):vec3(.16,.30,.36);return c;}`,
     surf: /* glsl */`float M=floor(vP.w+vP.z*0.+.5),mode=floor(vP.z+.5);vec3 c=vC,em=vec3(0);float r=vP.x,m=vP.y;vec4 n=texture2D(tNoise,vec2(vWp.x+vWp.z,vWp.y)/2.3);float por=.4;vec3 Ng=N;
     if(mode<.5){c*=.80+.35*n.r;r=clamp(r+(n.g-.5)*.2,.05,1.);c*=mix(.7,1.,smoothstep(0.,.35,vWp.y+n.r*.2));}
@@ -145,7 +145,7 @@ export function propMaterial() {
       ${'' /* rock colour follows the map */}
       if(uRockT>1.5){float bd=texture2D(tNoise,vec2(vWp.y/47.+n.r*.02,.37)).r,fb=texture2D(tNoise,vec2(vWp.y/7.3,.71+vWp.x*.0004)).g;c=mix(vec3(.34,.125,.062),vec3(.62,.35,.20),smoothstep(.28,.72,bd))*(.72+.5*fb);c=mix(c,vec3(.55,.42,.30),smoothstep(.72,.95,Ng.y)*.6);float st=smoothstep(.50,.72,texture2D(tNoise,vec2((vWp.x+vWp.z)/19.,vWp.y/170.)).g)*step(Ng.y,.6);c*=1.-.45*st;}
       else c=uRockT>.5?mix(vec3(.17,.165,.16),vec3(.31,.30,.285),k.a):mix(vec3(.30,.235,.165),vec3(.43,.37,.29),k.a);
-      c*=.42+.8*k.b;ao*=.5+.5*k.b;r=.88;if(uRockT<1.5){float mo=smoothstep(.45,.75,Ng.y*.6+n.r*.6-.1);c=mix(c,vec3(.075,.095,.03)*(.6+.6*n.g),mo*.55);}}
+      if(uPh>.5){vec3 u=vWp/2.6;vec3 q=(texture(tPh,vec3(u.z,-u.y,3.)).rgb*w.x+texture(tPh,vec3(u.xz,3.)).rgb*w.y+texture(tPh,vec3(u.x,-u.y,3.)).rgb*w.z)*4.;vec3 qn=texture(tPn,vec3(u.z,-u.y,3.)).xyz*w.x+texture(tPn,vec3(u.xz,3.)).xyz*w.y+texture(tPn,vec3(u.x,-u.y,3.)).xyz*w.z;c*=q*.92;k.b=.45+.3*qn.z;N=normalize(Ng+(T*(qn.x-.5)+B*(qn.y-.5))*2.2);}c*=.42+.8*k.b;ao*=.5+.5*k.b;r=.88;if(uRockT<1.5){float mo=smoothstep(.45,.75,Ng.y*.6+n.r*.6-.1);c=mix(c,vec3(.075,.095,.03)*(.6+.6*n.g),mo*.55);}}
     else if(mode<10.5){float nh=fract(vI.x*3.7);vec3 t=vP.w>1.5?vC:vP.w>.5?(nh<.3?vec3(1.,.20,.28):nh<.5?vec3(.15,.75,1.):nh<.7?vec3(1.,.62,.15):nh<.85?vec3(.25,1.,.55):vec3(.75,.35,1.))*(.35+.65*step(.12,abs(fract(vO.y*2.6)-.5))):texture2D(tAtlas,vU).rgb;c=t*.85;em=t*(uNight*(vP.w>1.5?9.:1.7)+(vP.w>1.5?.6:.02));r=.35;retro=.1;}
     else if(mode<11.5){float rb=abs(fract(vU.x*15.)-.5)*2.;c=vC*(.45+.75*rb)*(.8+.4*n.r);vec3 T=normalize(cross(vec3(0,1,0),Ng)+1e-4);N=normalize(Ng+T*(fract(vU.x*15.)-.5)*1.1);c=mix(c,vec3(.55,.50,.36),smoothstep(.80,.98,rb)*.45);leaf=c*.3;}
     else if(mode<12.5){vec4 a=texture2D(tAsph,vec2(vWp.x+vWp.z,vWp.y)/2.1);c*=(.62+.5*n.r)*(.9+.15*a.b);c*=1.-.35*smoothstep(.5,.9,n.g);r=.88;}

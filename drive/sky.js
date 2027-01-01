@@ -115,7 +115,9 @@ float den(vec3 p,float h,float lo){vec3 q=vec3(p.x+uOff.x,p.y,p.z+uOff.y);
  float flat_=smoothstep(0.,.12,h)*smoothstep(1.,.6,h),cum=smoothstep(0.,.07,h)*(1.-h*h*.55);
  float d=n*mix(1.,.95,uC.y)*mix(flat_,cum,uC.y)-(1.-cov)*mix(1.,.72+.5*h,uC.y);if(d<=0.)return 0.;
  vec4 t=texture(tN,q*.62+vec3(0,uOff.x*.03,0));
- d-=(1.-t.g)*.24*(1.-clamp(d*1.6,0.,1.));return clamp(d*2.4,0.,1.)*uC.z;}
+ d-=(1.-t.g)*.24*(1.-clamp(d*1.6,0.,1.));if(d<=0.)return 0.;
+ vec4 t2=texture(tN,q*2.3+vec3(.3,uOff.y*.05,.1));d-=(1.-mix(t2.g,t2.a,.5))*.17*(1.-clamp(d*2.2,0.,1.)); // frayed, cauliflower edges
+ return clamp(d*3.1,0.,1.)*uC.z;}
 float hg(float c,float g){return .0796*(1.-g*g)/pow(1.+g*g-2.*g*c,1.5);}
 float shell(float mu,float H){return -6360.*mu+sqrt(6360.*6360.*mu*mu+12720.*H+H*H);}
 void main(){vec3 d=panoDir(vUv);vec3 sky=texture2D(tAtm,vUv).rgb;float c=dot(d,uL),mu=max(d.y,.004);
@@ -130,10 +132,10 @@ void main(){vec3 d=panoDir(vUv);vec3 sky=texture2D(tAtm,vUv).rgb;float c=dot(d,u
   float ph0=min(mix(hg(c,.8),hg(c,-.25),.42)+hg(c,.95)*.03,.85),ph1=mix(hg(c,.45),hg(c,-.15),.4),ph2=.0796;
   for(int i=0;i<30;i++){if(T<.02)break;float q0=float(i)/30.,q1=float(i+1)/30.;q0=q0*(.35+.65*q0)*L;q1=q1*(.35+.65*q1)*L;dt=q1-q0;t=a+q0+dt*jt;vec3 p=d*t;float al=length(vec2(length(p.xz),p.y+6360.))-6360.,h=(al-uK.x)/uK.y;p.y=al;
    lo=texture(tN,vec3((p.xz+uOff)*.021,.11)).b;float n=den(p,h,lo);
-   if(n>.002){float od=0.,s=.07;vec3 l=p;for(int j=0;j<5;j++){l+=uL*s;float hh=(l.y-uK.x)/uK.y;if(hh>1.||hh<0.)break;od+=den(l,hh,lo)*s;s*=1.75;}od*=26.;
+   if(n>.002){float od=0.,s=.07;vec3 l=p;for(int j=0;j<5;j++){l+=uL*s;float hh=(l.y-uK.x)/uK.y;if(hh>1.||hh<0.)break;od+=den(l,hh,lo)*s;s*=1.75;}od*=33.;
     float lt=ph0*exp(-od)+ph1*.55*exp(-od*.3)+ph2*.42*exp(-od*.085);lt*=mix(1.,1.-exp(-n*5.-od*1.5),.55);
-    float sh=mix(.62,1.,smoothstep(0.,.35,h))*(1.-uC.w*.45*n);
-    vec3 src=uE*lt*3.5+mix(uBot*sh*(1.+uTurb*((lo-.5)*.8+(bil-.5)*.95+.25*(1.-n))),uTop,smoothstep(.1,.95,h)*(1.-uC.w));
+    float sh=mix(.50,1.,smoothstep(0.,.42,h))*(1.-uC.w*.45*n);
+    vec3 src=uE*lt*3.0+mix(uBot*sh*(1.+uTurb*((lo-.5)*.8+(bil-.5)*.95+.25*(1.-n))),uTop,smoothstep(.1,.95,h)*(1.-uC.w));
     float x=exp(-n*24.*dt);S+=T*(1.-x)*src;zw+=T*(1.-x)*t;zs+=T*(1.-x);T*=x;}}
   if(T<.02)T=0.;
  }
@@ -145,7 +147,7 @@ void main(){vec3 d=panoDir(vUv);vec3 sky=texture2D(tAtm,vUv).rgb;float c=dot(d,u
 // cover, type (0 sheet, 1 heaped), density, dark | base and depth km, cirrus, distance haze | sun, sky trans(mission), grey(ness), air (Mie), fog, fogSun | rain snow wind lamps turb
 const mk = (cover, type, den, dark, base, deep, cirrus, far, sun, trans, grey, air, fog, fogSun, rain, snow, wind, lamps, turb) => ({ cover, type, den, dark, base, deep, cirrus, far, sun, trans, grey, air, fog, fogSun, rain, snow, wind, lamps, turb });
 const W = {
-  clear: mk(.31, 1, 1, 0, 1.7, 1.1, .4, .03, 1, .5, 0, 1, .00042, 0, 0, 0, 1.6, 0, .4),
+  clear: mk(.31, 1, 1, 0, 1.7, 1.1, .4, .03, 1, .5, 0, 1, .00033, 0, 0, 0, 2.4, 0, .4),
   cloudy: mk(.64, .9, 1, .12, 1.5, 1.9, .5, .026, .82, .5, .3, 1.5, .0008, 0, 0, 0, 3.2, 0, .7),
   overcast: mk(.9, .35, .9, .55, 1.1, 1.0, 0, .034, .06, .54, 1, 2, .0019, .03, 0, 0, 3, 0, 1),
   rain: mk(.97, .3, 1, .75, .8, 1.1, 0, .06, .025, .25, 1, 3, .0056, .02, .62, 0, 5.5, .3, .9),
@@ -153,7 +155,7 @@ const W = {
   fog: mk(.95, .2, .7, .4, .5, .7, 0, .2, .12, .5, 1, 8, .021, .45, 0, 0, .7, .4, .5),
   snow: mk(.97, .2, .8, .35, .8, .8, 0, .09, .05, .42, 1, 3, .0085, .05, 0, 1, 2.2, .15, .7),
 };
-const PANO = { low: [1024, 256, 128], medium: [1536, 384, 128], high: [2048, 512, 256], ultra: [2560, 640, 256] };
+const PANO = { low: [1024, 256, 128], medium: [1536, 384, 128], high: [3072, 960, 256], ultra: [4096, 1152, 256] };
 
 export function createSky(renderer, scene, { quality = 'high', panorama, heading = 0 } = {}) {
   const qName = q => typeof q === 'string' ? q : q?.shadow >= 3000 ? 'ultra' : q?.shadow >= 2000 ? 'high' : q?.shadow >= 1500 ? 'medium' : 'low';
@@ -194,7 +196,8 @@ float bolt(vec3 d,float seed,float az0,float top,float bot){float az=atan(d.x,d.
  float x=(vnoise(vec2(y*22.,seed))-.5)*.11+(vnoise(vec2(y*75.,seed+7.))-.5)*.034+(vnoise(vec2(y*230.,seed+3.))-.5)*.011;return .0009/(abs(az-x)+.0004);}
 `;
   const domeMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: D, vertexShader: 'varying vec3 vD;void main(){vD=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}', fragmentShader: `precision highp float;precision highp sampler3D;varying vec3 vD;${SKY}
-void main(){vec3 d=normalize(vD);vec4 s=skyAt(d,uWarp);vec3 col=s.rgb;float T=s.a;
+void main(){vec3 d=normalize(vD),dw=d;if(d.y>.005){vec3 q=vec3(d.x,0.,d.z)/(d.y+.16);vec4 n1=texture(tN,vec3(q.xz*.42+uDrift*.6,.21)),n2=texture(tN,vec3(q.xz*1.35+uDrift*1.4,.63));dw=normalize(d+((n1.gra-vec3(.45,.4,.45))*.010+(n2.gra-vec3(.45,.4,.45))*.0052)*smoothstep(.005,.12,d.y));}vec4 s=skyAt(dw,uWarp); // the painted clouds get their fine fraying here, at full screen sharpness
+vec3 col=s.rgb;float T=s.a;
  float c=dot(d,uSun),far=1.-c;
  if(uDisc.r>0.&&c>.95){float r=far/.000058;float disc=smoothstep(1.12,.88,r);col+=uDisc*T*(disc*(1.-.45*clamp(r,0.,1.))+.0045*exp(-far*900.)+.0011*exp(-far*130.));}
  if(uStars>0.&&d.y>0.){float a=uSpin;vec3 q=vec3(d.x,d.y*cos(.8)-d.z*sin(.8),d.y*sin(.8)+d.z*cos(.8));q=vec3(q.x*cos(a)+q.z*sin(a),q.y,-q.x*sin(a)+q.z*cos(a));

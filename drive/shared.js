@@ -4,6 +4,7 @@ export const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) 
   damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
 export const rng = seed => { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ h >>> 15, h | 1); h ^= h + Math.imul(h ^ h >>> 7, h | 61); return ((h ^ h >>> 14) >>> 0) / 4294967296; }; };
 // One object of uniforms, shared by reference. sky.js writes the weather ones, world.js the reflection ones.
+const darkCube = () => { const t = new THREE.CubeTexture([0, 1, 2, 3, 4, 5].map(() => { const d = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); d.needsUpdate = true; return d; })); t.needsUpdate = true; return t; };
 export const U = {
   uTime: { value: 0 },
   uWet: { value: 0 },        // 0 dry .. 1 soaked: darkens and smooths ground, fills puddles
@@ -18,6 +19,7 @@ export const U = {
   uRefl: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, // planar reflection of plane y=0
   uCarPos: { value: new THREE.Vector3() }, uCarFwd: { value: new THREE.Vector3(0, 0, 1) }, uHead: { value: 0 },
   uStreet: { value: new THREE.Vector4(0, 0, 13, 1) }, // what slides across the paint: strength, metres driven, distance to the frontage, height scale (1 city, .35 trees)
+  uCubeA: { value: darkCube() }, uCubeB: { value: darkCube() }, uCubePA: { value: new THREE.Vector3() }, uCubePB: { value: new THREE.Vector3() }, uCubeK: { value: new THREE.Vector4(0, 0, 0, 0) }, // live surroundings: on, fade between the two, sharpest usable level, road height
   uNeon: { value: 0 }, // coloured signs in those reflections, 0..1 // player car, headlamps 0..1
 };
 // Chain several shader patches on one material. fn(shader) edits shader.vertexShader / fragmentShader / uniforms.
@@ -50,5 +52,18 @@ vec4 kbStreet(vec3 P, vec3 R){ if(uStreet.x<.01) return vec4(0.); vec3 F=uCarFwd
  if(R.y>.1){ float u=(8.4-P.y)/R.y; vec2 g=vec2((fract((uStreet.y+dot(q,F)+u*dot(R,F))/29.)-.5)*29.,abs(dot(q,S)+u*rs)-uStreet.z*.55); g.x*=.55; float l=exp(-dot(g,g)*2.2)*uNight; c=mix(c,vec3(1.,.74,.44)*16.,l*step(.6,uStreet.w)); a=max(a,l*step(.6,uStreet.w)); }
  return vec4(c,a*uStreet.x); }
 `;
+// The live surroundings. The cube was taken at one point, so a ray is first followed to the road or the frontages and looked up from there: reflections then slide past as they should.
+export const PROBE = /* glsl */`
+uniform samplerCube uCubeA,uCubeB; uniform vec3 uCubePA,uCubePB; uniform vec4 uCubeK;
+vec3 kbProbe(vec3 P,vec3 R,float rough){ vec3 F=uCarFwd,S=vec3(F.z,0.,-F.x),q=P-uCarPos; float rs=dot(R,S),t=140.,w=max(uStreet.z,9.); float qs=dot(q,S); if(abs(rs)>.002){ float ts=((rs<0.?-w:w)-qs)/rs; if(ts>0.) t=min(t,ts); } if(R.y<-.01) t=min(t,max((uCubeK.w-P.y)/R.y,0.)); vec3 H=P+R*t;
+ float l=clamp(sqrt(rough)*uCubeK.z*.92-.55,0.,uCubeK.z); vec3 b=textureLod(uCubeB,H-uCubePB,l).rgb,a=textureLod(uCubeA,H-uCubePA,l).rgb; return min(mix(b,a,uCubeK.y),vec3(9.)); }
+`;
+export const probeU = s => Object.assign(s.uniforms, { uCubeA: U.uCubeA, uCubeB: U.uCubeB, uCubePA: U.uCubePA, uCubePB: U.uCubePB, uCubeK: U.uCubeK });
+// Give a plain standard material the live surroundings in place of the blurred sky
+export const probed = s => { probeU(s); streetU(s); const have = s.fragmentShader, pars = (STREET.match(/uniform[^;]*;/g) || []).join('\n').split(';').map(x => x.trim()).filter(Boolean).flatMap(l => { const [, ty, names] = l.match(/uniform (\w+) (.*)/); return names.split(',').filter(n => !new RegExp('uniform[^;]*\\b' + n.trim() + '\\b').test(have)).map(n => `uniform ${ty} ${n.trim()};`); }).join('\n');
+  s.fragmentShader = s.fragmentShader.replace('void main() {', pars + PROBE + '\nvoid main() {').replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+#ifdef USE_ENVMAP
+if(uCubeK.x>.01){ vec3 kP=cameraPosition+(vec4(-vViewPosition,0.)*viewMatrix).xyz,kR=inverseTransformDirection(reflect(-geometryViewDir,geometryNormal),viewMatrix); radiance=mix(radiance,kbProbe(kP,kR,material.roughness),uCubeK.x*(1.-smoothstep(.38,.72,material.roughness))); }
+#endif`); };
 export const streetU = s => Object.assign(s.uniforms, { uStreet: U.uStreet, uNight: U.uNight, uNeon: U.uNeon, uCarPos: U.uCarPos, uCarFwd: U.uCarFwd, uAmbient: U.uAmbient, uSunColor: U.uSunColor, uSunDir: U.uSunDir });
 export function disposeTree(o) { o.traverse(n => { n.geometry?.dispose?.(); for (const m of [].concat(n.material || [])) { for (const k in m) m[k]?.isTexture && m[k].dispose(); m.dispose?.(); } }); }

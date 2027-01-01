@@ -2,10 +2,10 @@
 // drawn as terrain tiles that refine near the camera, road ribbons, filled junctions and instanced scenery.
 import * as THREE from 'three';
 import { clamp, lerp, damp, smooth, U, QUALITY_ } from './world-dep.js';
-import { makeTextures, W } from './world-mat.js';
+import { makeTextures, W, loadPhotos } from './world-mat.js';
 import { barrierMaterial, sweep, finishSweep, PROFILES, mesh } from './world-ground.js';
 import { PROTOS, protoGeometry, facadeMaterial } from './world-build.js';
-import { PLANTS, leafAtlas, plantMaterial, bakeImpostor, setWindUniform } from './world-plants.js';
+import { PLANTS, loadPlants, plant, varyTrees, plantMaterial, bakeImpostor, setWindUniform } from './world-plants.js';
 import { PROPS, propMaterial, propAtlas, signAtlas, parkedFrom } from './world-props.js';
 import { EXAMPLES } from './specs.js';
 import { loadFleet } from './fleet.js';
@@ -23,7 +23,7 @@ export async function createRoam(renderer, scene, { seed, quality, makeTrafficCa
   let Q = QUALITY_(quality); const breathe = () => new Promise(r => setTimeout(r)); W.uSeaX.value = -1000; setWindUniform(U.uWind);
   const net = buildNet(), { height, track } = net; await breathe();
   const use = landUse(net), sol = createSolids(net), root = new THREE.Group(), flat = new THREE.Group(), land = new THREE.Group(); root.name = 'world-roam'; root.add(land, flat); scene.add(root);
-  const T = makeTextures(renderer), half = quality === 'low' ? .5 : 1, signs = signAtlas(half), props = propAtlas(half), leaves = leafAtlas(); await breathe();
+  const T = makeTextures(renderer), half = quality === 'low' ? .5 : 1, signs = signAtlas(half), props = propAtlas(half), leaves = (await Promise.all([loadPlants(), loadPhotos()]))[0]; await breathe();
   W.tNoise.value = T.noise; W.tAsph.value = T.asphalt; W.tTurf.value = T.turf; W.tRock.value = T.rock; W.tBrick.value = T.brick; W.tWater.value = T.water; W.tCaus.value = T.caus; W.tSigns.value = signs; W.tAtlas.value = props; W.uRockT.value = 1; W.uLampCol.value.set(1, .74, .46);
   const lay = layoutRoam(net, use, sol, seed); await breathe();
   const lampTex = new THREE.DataTexture(lay.lampTex, lay.lampN, lay.lampN, THREE.RGBAFormat, THREE.FloatType); lampTex.needsUpdate = true; W.uLampTex.value = lampTex; W.uLamp.value.set(1, 1, 0, 1); W.uLampG.value.set(-HALF, -HALF, 1 / lay.lampCell, lay.lampN);
@@ -76,15 +76,15 @@ export async function createRoam(renderer, scene, { seed, quality, makeTrafficCa
 
   // ---- instanced things ----
   const types = {}, propM = propMaterial(), facM = facadeMaterial(), mats = [propM, facM, barM, roadM, landM, waterM], geos = [], things = new THREE.Group(); root.add(things); let slot = 0;
-  const fleet = makeTrafficCar ? await loadFleet() : null; fleet?.park(lay.items, seed);
+  const fleet = makeTrafficCar ? await loadFleet() : null; fleet?.park(lay.items, seed); varyTrees(lay.items);
   for (const name in lay.items) {
     let lods, cls = CLASS[name], mine = fleet && name.startsWith('fleet'); if (mine) { cls = 'car'; lods = fleet.lods(name); } else if (PROTOS[name]) { cls = 'building'; lods = [0, 1].map(l => ({ geo: protoGeometry(name, l), mat: facM })); }
-    else if (PLANTS[name]) { const sp = PLANTS[name], gnd = cls === 'ground', pm = plantMaterial(sp, leaves, gnd ? DRAW.ground.dist[1] : 0); mats.push(pm.mat, pm.depth); lods = [0, 1].map(l => ({ geo: sp.make(l), mat: pm.mat, depth: pm.depth })); if (!cls) { cls = 'tree'; lods.push(bakeImpostor(renderer, lods[0].geo, sp, leaves)); mats.push(lods[2].mat); } if (name === 'scrub' || name === 'agave') lods.length = 1; }
+    else if (PLANTS[name]) { const sp = plant(name), gnd = cls === 'ground', pm = plantMaterial(sp, leaves, gnd ? DRAW.ground.dist[1] : 0); mats.push(pm.mat, pm.depth); lods = [0, 1].map(l => ({ geo: sp.make(l), mat: pm.mat, depth: pm.depth })); if (!cls) { cls = 'tree'; lods.push(bakeImpostor(renderer, lods[0].geo, sp, leaves)); mats.push(lods[2].mat); } if (name === 'scrub' || name === 'agave') lods.length = 1; }
     else { const f = PROPS[name]; if (!f) { console.warn('no prop', name); continue; } lods = ONE_LOD.has(name) && name !== 'railPanel' ? [{ geo: f(0), mat: propM }] : [0, 1].map(l => ({ geo: f(l), mat: propM })); cls ??= 'small'; if (cls === 'car' && makeTrafficCar) { try { const g = parkedFrom(makeTrafficCar(EXAMPLES[{ car0: 'sedan', car1: 'hatch', car2: 'suv' }[name]], '#ffffff')); if (g) lods[0].geo = g; } catch (e) { console.warn('parked car', e); } } }
     const D = DRAW[cls]; let dist = [...D.dist], small = cls === 'building' && PROTOS[name].h < 45; if (cls === 'building') dist = [95, PROTOS[name].h < 12 ? 760 : small ? 620 : 1700]; if (cls === 'tree') dist = [40, 82, 1150]; if (mine) dist = name === 'fleetShade' ? [90] : [20, 62, 190]; if (dist.length > lods.length) dist = dist.slice(-lods.length); if (lods.length > dist.length) lods.length = dist.length;
-    const S = new Scatter(name, { lods, dist, cast: D.cast, refl: (D.refl ?? true) && cls !== 'car' && cls !== 'prop', near: D.near ?? 60, caps: cls === 'tree' ? [500, 1100, 9000] : cls === 'ground' ? [1200, 3000] : ['small', 'panel', 'bush', 'prop', 'car'].includes(cls) ? [900, 1600] : [] }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; types[name] = S; if (name === 'fleetShade') { mats.push(lods[0].mat); S.cast = 0; for (const o of S.mesh) { o.castShadow = o.receiveShadow = false; o.renderOrder = 1; } } if (!mine || name === 'fleetShade') lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
+    const S = new Scatter(name, { lods, dist, cast: D.cast, refl: (D.refl ?? true) && cls !== 'car' && cls !== 'prop', near: D.near ?? 60, caps: cls === 'tree' ? [500, 1100, 9000] : cls === 'ground' ? [1200, 3000] : ['small', 'panel', 'bush', 'prop', 'car'].includes(cls) ? [900, 1600] : [] }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; S.lite = ['ground', 'small', 'panel', 'prop', 'bush'].includes(cls) || name === 'fleetShade'; types[name] = S; if (name === 'fleetShade') { mats.push(lods[0].mat); S.cast = 0; for (const o of S.mesh) { o.castShadow = o.receiveShadow = false; o.renderOrder = 1; } } if (!mine || name === 'fleetShade') lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
   }
-  const scat = Object.values(types), noRefl = scat.filter(s => !s.refl).flatMap(s => s.mesh); net.hits = (x, z) => sol.near(x, z, .8); const traffic = createRoamTraffic(net, scene, propM, makeTrafficCar, seed, fleet);
+  const scat = Object.values(types), noRefl = scat.filter(s => !s.refl).flatMap(s => s.mesh), probeLite = scat.filter(s => s.lite).flatMap(s => s.mesh); net.hits = (x, z) => sol.near(x, z, .8); const traffic = createRoamTraffic(net, scene, propM, makeTrafficCar, seed, fleet);
   const carLamps = [0, 1].map(() => { const l = new THREE.PointLight(W.uLampCol.value, 0, 0, 2); l.position.set(0, 8, 0); root.add(l); return l; });
   const mirror = createMirror(renderer, scene, { quality: () => Q, need: wet => api.reflections !== false && (wet && camY < 60 || api.waterNear), hide: off => { off(flat); for (const o of noRefl) off(o); for (const c of traffic.list) if ((c.x - v.x) ** 2 + (c.z - v.z) ** 2 > 5600) off(c.g); for (const o of land.children) if (o.userData.q.maxY < 7 || o.userData.q.lv > 1 && o.userData.q.maxY < 20) off(o); } });
 
@@ -97,7 +97,7 @@ export async function createRoam(renderer, scene, { seed, quality, makeTrafficCa
     v.x = e[12]; v.z = e[14]; v.fx = fx; v.fz = fz; v.tan = tan; const k = Q.far / 1600, kOf = s => s.dist.at(-1) > 200 ? Math.max(.45, k) : lerp(.6, 1, Math.min(1.25, Q.density)); if (all) { pend = 0; for (const s of scat) s.gather(v, kOf(s)); return; } pend--; for (const s of scat) if (s.slot % 3 === pend) s.gather(v, kOf(s)); }
   const S = { grip: 1, rough: 0, type: 'road', dirt: false }, st = track.at(0); const s0 = (() => { let b = 0, bd = 1e9; for (let s = 0; s < track.length; s += 4) { const p = track.at(s), d = Math.hypot(p.x + 452, p.z - 30); if (d < bd) { bd = d; b = s; } } return b; })(); void st;
   const api = {
-    track, map: createMap(net, lay.builds, places, { size: SIZE, half: HALF, terrain: () => drawLand(net, use) }), name: 'roam', open: true, reflections: true, waterNear: false, height, normal: net.normal, urban: use.urban,
+    probeLite, track, map: createMap(net, lay.builds, places, { size: SIZE, half: HALF, terrain: () => drawLand(net, use) }), name: 'roam', open: true, reflections: true, waterNear: false, height, normal: net.normal, urban: use.urban,
     solid: sol.solid, start: (() => { const p = track.at(s0), d = 1.75; return { x: p.x + p.tz * d, z: p.z - p.tx * d, yaw: Math.atan2(p.tx, p.tz), s: s0 }; })(),
     update(dt, camera, car) {
       W.uT.value = (W.uT.value + dt) % 3600; const night = smooth(.25, .6, U.uNight.value); W.uLamp.value.z = frame < 2 ? night : damp(W.uLamp.value.z, night, 3, Math.min(dt, .1));
@@ -112,7 +112,7 @@ export async function createRoam(renderer, scene, { seed, quality, makeTrafficCa
       const y = height(x, z); if (n.e.T.kerb && n.over < n.e.T.walk) { S.type = 'kerb'; S.grip = lerp(.92 - .3 * wet, .36, sn); S.rough = .4; } else if (use.urban(x, z) > .5) { S.type = 'road'; S.grip = lerp(.92 - .27 * wet, .38, sn); S.rough = .2; } else if (y < 1.5 && y > -9 && use.forest(x, z) < .1) { S.type = 'sand'; S.grip = .56; S.rough = .55; } else { S.type = sn > .45 ? 'snow' : n.over < 1.7 ? 'verge' : 'grass'; S.grip = lerp(.66 - .2 * wet, .32, sn); S.rough = n.over < 1.7 ? .5 : .75; } return S; },
     traffic, covered: () => 0, tunnel: 0, setQuality(q) { Q = QUALITY_(q); if (!Q.refl) mirror.free(); v.x = 1e9; tick = 99; },
     stats() { const o = { types: {}, tris: 0, calls: 0, roadTris, trees: lay.trees, builds: lay.builds.length, solids: sol.count(), land: land.children.filter(m => m.visible).length }; for (const s of scat) s.mesh.forEach((m, i) => { if (!m.visible) return; const t = m.count * m.userData.tris; o.types[s.name + i] = [m.count, t]; o.tris += t; o.calls++; }); return o; }, layout: lay, net, use, group: root,
-    dispose() { scene.remove(root); traffic.dispose(); life.dispose(); mirror.dispose(); T.dispose(); signs.dispose(); props.dispose(); leaves.dispose(); lampTex.dispose(); tHgt.dispose(); root.traverse(o => { o.geometry?.dispose?.(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) { m.userData.own?.forEach(t => t.dispose()); m.dispose(); } }); geos.forEach(g => g.dispose()); mats.forEach(m => m.dispose()); W.uLampG.value.set(0, 0, 0, 0); U.uCarPos.value.y = 0; U.uCarFwd.value.y = 0; U.uReflOn.value = 0; U.uRefl.value = null; },
+    dispose() { scene.remove(root); traffic.dispose(); life.dispose(); mirror.dispose(); T.dispose(); signs.dispose(); props.dispose(); if (!leaves.userData.keep) leaves.dispose(); lampTex.dispose(); tHgt.dispose(); root.traverse(o => { o.geometry?.dispose?.(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) { m.userData.own?.forEach(t => t.dispose()); m.dispose(); } }); geos.forEach(g => g.dispose()); mats.forEach(m => m.dispose()); W.uLampG.value.set(0, 0, 0, 0); U.uCarPos.value.y = 0; U.uCarFwd.value.y = 0; U.uReflOn.value = 0; U.uRefl.value = null; },
   };
   traffic.setDensity(.5); return api;
 }

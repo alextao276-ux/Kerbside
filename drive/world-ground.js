@@ -42,32 +42,38 @@ export function makeHeight(map, track, def) {
 
 // ---------- shader: what lies beside the road, shared by ribbon and terrain ----------
 const GROUND = /* glsl */`
-uniform sampler2D tTurf,tRock,tAsph; varying vec4 vG; float gUrb=0.,gFarm=0.;
+uniform sampler2D tTurf,tRock,tAsph; uniform mediump sampler2DArray tPh,tPn; uniform float uPh; varying vec4 vG; float gUrb=0.,gFarm=0.; vec3 gRk=vec3(1.);
 vec3 unpackN(vec4 t,vec3 N,float k){vec2 n=(t.xy*2.-1.)*k;vec3 T=normalize(vec3(N.y,-N.x,0.)+1e-5),B=cross(N,T);return normalize(N+vec3(n.x,0.,n.y)*N.y+(T*n.x+B*n.y)*(1.-N.y)*.6);}
-vec4 rockTri(vec3 p,vec3 N){vec3 w=abs(N);w=pow(w,vec3(4.));w/=w.x+w.y+w.z;vec4 a=vec4(0);if(w.x>.05)a+=texture2D(tRock,p.zy/9.)*w.x;if(w.y>.05)a+=texture2D(tRock,p.xz/9.)*w.y;if(w.z>.05)a+=texture2D(tRock,p.xy/9.)*w.z;return a/(step(.05,w.x)*w.x+step(.05,w.y)*w.y+step(.05,w.z)*w.z);}
+vec4 rockTri(vec3 p,vec3 N){vec3 w=abs(N);w=pow(w,vec3(4.));w/=w.x+w.y+w.z;
+  if(uPh>.5){vec4 q=vec4(0);vec3 k=vec3(0);float s=0.;vec3 u=p/7.; // cliff strata on the steep sides, broken stone on top
+   if(w.x>.05){q+=texture(tPn,vec3(u.z,-u.y,2.))*w.x;k+=texture(tPh,vec3(u.z,-u.y,2.)).rgb*w.x;s+=w.x;}if(w.z>.05){q+=texture(tPn,vec3(u.x,-u.y,2.))*w.z;k+=texture(tPh,vec3(u.x,-u.y,2.)).rgb*w.z;s+=w.z;}if(w.y>.05){q+=texture(tPn,vec3(u.xz,3.))*w.y;k+=texture(tPh,vec3(u.xz,3.)).rgb*w.y;s+=w.y;}
+   q/=s;gRk=k/s*4.;return vec4(q.xy,.30+.5*q.z,.5);}
+  vec4 a=vec4(0);if(w.x>.05)a+=texture2D(tRock,p.zy/9.)*w.x;if(w.y>.05)a+=texture2D(tRock,p.xz/9.)*w.y;if(w.z>.05)a+=texture2D(tRock,p.xy/9.)*w.z;return a/(step(.05,w.x)*w.x+step(.05,w.y)*w.y+step(.05,w.z)*w.z);}
 // p world position, dl distance from the lane edge, m planting mask, out: colour, roughness, normal, height 0..1 for puddles
 void landMat(vec3 p,float dl,float m,float dist,inout vec3 c,inout float r,inout vec3 N,inout float ht,inout float ao){
   vec4 big=texture2D(tNoise,p.xz/173.),mid=texture2D(tNoise,p.xz/37.+.31),fin=texture2D(tNoise,p.xz/7.3);vec3 Ng=N;float slope=1.-N.y;
-  vec4 t1=texture2D(tTurf,p.xz/3.),t2=texture2D(tTurf,mat2(.8,.6,-.6,.8)*p.xz/4.3+.4);vec4 t=mix(t1,t2,smoothstep(.42,.58,mid.r));
+  vec4 t1=texture2D(tTurf,p.xz/3.),t2=texture2D(tTurf,mat2(.8,.6,-.6,.8)*p.xz/4.3+.4);vec4 t=mix(t1,t2,smoothstep(.42,.58,mid.r));vec3 cG=vec3(1.),cF=vec3(1.);
+  if(uPh>.5){float dk=smoothstep(.40,.60,mid.r);vec2 u1=p.xz/2.3,u2=mat2(.8,.6,-.6,.8)*p.xz/3.1+.4;t=mix(texture(tPn,vec3(u1,0.)),texture(tPn,vec3(u2,0.)),dk);cG=mix(texture(tPh,vec3(u1,0.)).rgb,texture(tPh,vec3(u2,0.)).rgb,dk)*4.;cG*=mix(vec3(1.),texture(tPh,vec3(mat2(.37,.93,-.93,.37)*p.xz/13.,0.)).rgb*4.,.22);
+   if(m>.02){vec4 t3=texture(tPn,vec3(p.xz/2.9,1.));cF=texture(tPh,vec3(p.xz/2.9,1.)).rgb*4.;t=mix(t,t3,m*.8);}t=vec4(t.xy,.42+.2*t.z,.5);}
   float far=smoothstep(25.,160.,dist);
 #if MAPID==0
   // city: paving slabs by the road, asphalt yards and lawns behind
   vec2 q=p.xz;vec4 a=texture2D(tAsph,q/2.6);float g=smoothstep(.55,.6,m);
   c=mix(vec3(.10,.10,.102),vec3(.135,.13,.122),big.r)*(.72+.35*mid.r)*(.86+.28*a.w*(1.-far));r=.88;N=unpackN(a,Ng,.5*(1.-far));
-  vec3 gr=mix(vec3(.055,.095,.022),vec3(.10,.125,.036),mid.r)*(.55+.75*t.b)*(.8+.4*t.a);c=mix(c,gr,g);r=mix(r,.92,g);N=mix(N,unpackN(t,Ng,.9*(1.-far)),g);ht=.5+(mid.r-.5);
+  vec3 gr=mix(vec3(.055,.095,.022),vec3(.10,.125,.036),mid.r)*(.55+.75*t.b)*(.8+.4*t.a)*cG;c=mix(c,gr,g);r=mix(r,.92,g);N=mix(N,unpackN(t,Ng,.9*(1.-far)),g);ht=.5+(mid.r-.5);
 #elif MAPID==1
   // coast: dry grass and herb over warm limestone, sand at the waterline
-  vec3 gr=mix(vec3(.085,.105,.03),vec3(.20,.165,.07),smoothstep(.3,.7,mid.r*.6+big.g*.4))*(.5+.8*t.b)*(.8+.4*t.a);gr*=.62+.75*fin.g;gr=mix(gr,vec3(.27,.215,.135)*(.7+.5*t.b),smoothstep(.55,.72,fin.r*.55+mid.g*.45)*.75);
-  vec4 rk=rockTri(p,Ng);if(slope>.1){vec4 r2=rockTri(p*.23+1.7,Ng);rk=mix(rk,r2,.55);}float bdc=texture2D(tNoise,vec2(p.y/23.+mid.r*.10,.13+(p.x+p.z)*.0011)).r;vec3 rc=(.62+.76*bdc)*mix(vec3(.30,.235,.165),vec3(.42,.36,.28),rk.a)*(.42+.8*rk.b)*(.85+.3*mid.g);rc=mix(rc,rc*vec3(.75,.8,.62),smoothstep(.55,.75,mid.b)*.5);
+  vec3 gr=mix(vec3(.085,.105,.03),vec3(.20,.165,.07),smoothstep(.3,.7,mid.r*.6+big.g*.4))*(.5+.8*t.b)*(.8+.4*t.a);gr*=.62+.75*fin.g;gr=mix(gr,vec3(.27,.215,.135)*(.7+.5*t.b),smoothstep(.55,.72,fin.r*.55+mid.g*.45)*.75);gr*=mix(cG,vec3(dot(cG,vec3(.33))),.3);
+  vec4 rk=rockTri(p,Ng);if(slope>.1){vec3 g0=gRk;vec4 r2=rockTri(p*.23+1.7,Ng);rk=mix(rk,r2,.55);gRk=mix(g0,gRk,.6);}float bdc=texture2D(tNoise,vec2(p.y/23.+mid.r*.10,.13+(p.x+p.z)*.0011)).r;vec3 rc=(.62+.76*bdc)*mix(vec3(.30,.235,.165),vec3(.42,.36,.28),rk.a)*(.42+.8*rk.b)*(.85+.3*mid.g);rc=mix(rc,rc*vec3(.75,.8,.62),smoothstep(.55,.75,mid.b)*.5);rc*=gRk*1.05;
   float rs=smoothstep(.16,.34,slope+(rk.b-.5)*.3+(mid.g-.5)*.12);
   float sandK=smoothstep(-2.6,-3.6,p.y+(mid.r-.5)*1.6)*(1.-smoothstep(.10,.25,slope));vec3 sand=vec3(.52,.42,.28)*(.88+.18*fin.a+.1*mid.r);float wetS=smoothstep(-4.35,-4.9,p.y+(mid.g-.5)*.3);
   c=mix(gr,rc,rs);r=mix(.94,.82,rs);N=mix(unpackN(t,Ng,.95*(1.-far)),unpackN(rk,Ng,2.1*(1.-far*.3)),rs);ao=mix(ao,.55+.45*rk.b,rs);
   c=mix(c,sand,sandK);N=normalize(mix(N,unpackN(fin,Ng,.08),sandK));c*=mix(1.,.5,wetS);r=mix(r,.25,wetS);ht=.55+(mid.r-.5)*.8;
 #elif MAPID==2
   // alpine: meadow, needle litter under the pines, granite, summer snow high up
-  vec3 gr=mix(vec3(.050,.092,.020),vec3(.150,.160,.045),smoothstep(.28,.72,mid.r*.4+big.g*.3+fin.r*.3))*(.42+1.05*t.b)*(.75+.5*t.a)*(.70+.6*fin.g);
-  vec3 fo=mix(vec3(.075,.05,.028),vec3(.05,.062,.02),fin.r)*(.5+.8*t.b);gr=mix(gr,fo,m*.8);
-  float hi=smoothstep(45.,95.,p.y);vec4 rk=rockTri(p,Ng);if(hi>.01){vec4 r1=rockTri(p*.045,Ng),r2=rockTri(p*.013+3.,Ng);rk=mix(rk,r1*.5+r2*.5,hi);}vec3 rc=mix(vec3(.17,.165,.16),vec3(.30,.29,.275),rk.a)*(.4+.85*rk.b)*(.8+.4*mid.g);
+  vec3 gr=mix(vec3(.050,.108,.018),vec3(.122,.158,.040),smoothstep(.28,.72,mid.r*.4+big.g*.3+fin.r*.3))*(.42+1.05*t.b)*(.75+.5*t.a)*(.70+.6*fin.g)*cG;
+  vec3 fo=mix(vec3(.075,.05,.028),vec3(.05,.062,.02),fin.r)*(.5+.8*t.b)*cF;gr=mix(gr,fo,m*.8);
+  float hi=max(smoothstep(45.,95.,p.y),.85*smoothstep(55.,190.,dist));vec4 rk=rockTri(p,Ng);if(hi>.01){vec3 g0=gRk;vec4 r1=rockTri(p*.085,Ng);vec3 g1=gRk;vec4 r2=rockTri(p*.019+3.,Ng);rk=mix(rk,r1*.5+r2*.5,hi);gRk=mix(g0,sqrt(max(g1*gRk,0.)),hi);}vec3 rc=mix(vec3(.140,.136,.133),vec3(.245,.235,.222),rk.a)*(.4+.85*rk.b)*(.8+.4*mid.g)*gRk;
   float rs=smoothstep(.17,.33,slope+(rk.b-.5)*.22+smoothstep(130.,330.,p.y+(big.r-.5)*150.)*.35);
   float forest=smoothstep(40.,75.,p.y)*(1.-smoothstep(170.,250.,p.y+(big.g-.5)*120.));vec3 fc=vec3(.020,.036,.016)*(.6+.9*mid.g+.5*(fin.g-.5));
   c=mix(mix(gr,fc,forest*.92),rc,rs);r=mix(.94,.85,rs);N=mix(unpackN(t,Ng,.9*(1.-far)),unpackN(rk,Ng,1.2+1.2*hi),max(rs,hi*.8));ao=mix(ao,.4+.6*rk.b,max(rs,hi*.6));
@@ -76,33 +82,33 @@ void landMat(vec3 p,float dl,float m,float dist,inout vec3 c,inout float r,inout
 #elif MAPID==4
   // the island: meadow, forest floor, field patchwork, beach, granite with snow on the tops, city paving
   float dry=smoothstep(.36,.68,big.g*.55+mid.r*.45);
-  vec3 gr=mix(vec3(.050,.092,.020),vec3(.165,.158,.052),dry)*(.42+1.02*t.b)*(.75+.5*t.a)*(.68+.62*fin.g);
-  vec3 fo=mix(vec3(.075,.05,.028),vec3(.048,.060,.02),fin.r)*(.5+.8*t.b);gr=mix(gr,fo,m*.8);r=.94;vec3 Nf=unpackN(t,Ng,.92*(1.-far));
+  vec3 gr=mix(vec3(.050,.104,.019),vec3(.142,.158,.048),dry)*(.42+1.02*t.b)*(.75+.5*t.a)*(.68+.62*fin.g)*cG;
+  vec3 fo=mix(vec3(.075,.05,.028),vec3(.048,.060,.02),fin.r)*(.5+.8*t.b)*cF;gr=mix(gr,fo,m*.8);r=.94;vec3 Nf=unpackN(t,Ng,.92*(1.-far));
   if(gFarm>.02){vec2 q=mat2(.92,.39,-.39,.92)*p.xz/vec2(176.,112.);q.x+=h21(vec2(floor(q.y),3.))*.9;vec2 id=floor(q),f=fract(q);float h=h21(id+2.);vec2 dr=h21(id+5.)<.5?vec2(.92,.39):vec2(-.39,.92);float rw=dot(p.xz,dr),nr=1.-smoothstep(30.,150.,dist);
     vec3 cr=h<.30?vec3(.37,.275,.105):h<.50?vec3(.070,.125,.024):h<.68?vec3(.165,.108,.066):h<.84?vec3(.235,.235,.070):gr/(.42+1.02*t.b);cr*=(.55+.75*t.b)*(.8+.4*mid.g);cr*=1.+.30*nr*sin(rw*(h<.3?9.:5.2)+fin.r*2.);cr*=1.-.35*smoothstep(.45,.2,abs(abs(mod(rw,21.)-10.5)-.9))*(1.-far*.5);
     vec2 e=min(f,1.-f)*vec2(176.,112.);float hd=smoothstep(2.6,1.2,min(e.x,e.y)+(fin.g-.5)*2.);cr=mix(cr,gr*.75,hd);float fk=smoothstep(.35,.6,gFarm)*smoothstep(3.,8.,dl);gr=mix(gr,cr,fk);}
   float cn=m*smoothstep(420.,1000.,dist);gr=mix(gr,vec3(.022,.040,.017)*(.55+1.*mid.g+.5*(fin.g-.5)),cn*.92);
-  vec4 rk=rockTri(p,Ng);float hi=smoothstep(70.,150.,p.y);if(hi>.01){vec4 r1=rockTri(p*.045,Ng),r2=rockTri(p*.013+3.,Ng);rk=mix(rk,r1*.5+r2*.5,hi*.85);}
-  vec3 rc=mix(mix(vec3(.26,.215,.165),vec3(.40,.35,.28),rk.a),mix(vec3(.165,.16,.155),vec3(.31,.30,.285),rk.a),smoothstep(8.,60.,p.y))*(.42+.85*rk.b)*(.8+.4*mid.g);
+  vec4 rk=rockTri(p,Ng);float hi=max(smoothstep(70.,150.,p.y),.85*smoothstep(55.,190.,dist));if(hi>.01){vec3 g0=gRk;vec4 r1=rockTri(p*.085,Ng);vec3 g1=gRk;vec4 r2=rockTri(p*.019+3.,Ng);rk=mix(rk,r1*.5+r2*.5,hi*.85);gRk=mix(g0,sqrt(max(g1*gRk,0.)),hi*.85);}
+  vec3 rc=mix(mix(vec3(.26,.215,.165),vec3(.40,.35,.28),rk.a),mix(vec3(.135,.131,.128),vec3(.235,.225,.212),rk.a),smoothstep(8.,60.,p.y))*(.42+.85*rk.b)*(.8+.4*mid.g)*gRk;
   float rs=smoothstep(.17,.33,slope+(rk.b-.5)*.24+(mid.g-.5)*.08+smoothstep(150.,340.,p.y+(big.r-.5)*140.)*.3);
   c=mix(gr,rc,rs);r=mix(r,.84,rs);N=mix(Nf,unpackN(rk,Ng,1.3+1.1*hi),max(rs,hi*.7));ao=mix(ao,.45+.55*rk.b,max(rs,hi*.5));
   float sn=smoothstep(255.,330.,p.y+(big.r-.5)*110.-slope*260.+(rk.b-.5)*240.);c=mix(c,vec3(.78,.83,.9),sn);r=mix(r,.7,sn);
   vec2 pk=abs(p.xz-vec2(-450.,-90.))-vec2(64.,114.);float inPk=step(max(pk.x,pk.y),0.);
   float sk=smoothstep(2.3,1.1,p.y+(mid.r-.5)*1.7+(fin.g-.5)*.5)*(1.-smoothstep(.08,.22,slope))*(1.-inPk);
   if(inPk>.5){ // the city park: a mown lawn with two gravel walks crossing it
-   vec2 w=p.xz-vec2(-450.,-90.);float mw=sin((w.x*.8+w.y*.6)*1.05);vec3 lw=mix(vec3(.052,.098,.022),vec3(.088,.132,.034),mid.r*.6+fin.g*.4)*(.62+.7*t.b)*(.86+.28*t.a)*(1.+.10*smoothstep(-.3,.3,mw));c=mix(lw,lw*vec3(1.5,1.18,.8),smoothstep(.62,.80,fin.r*.5+mid.g*.5)*.6);r=.93;N=unpackN(t,Ng,.9*(1.-far));
+   vec2 w=p.xz-vec2(-450.,-90.);float mw=sin((w.x*.8+w.y*.6)*1.05);vec3 lw=mix(vec3(.052,.098,.022),vec3(.088,.132,.034),mid.r*.6+fin.g*.4)*(.62+.7*t.b)*(.86+.28*t.a)*(1.+.10*smoothstep(-.3,.3,mw))*cG;c=mix(lw,lw*vec3(1.5,1.18,.8),smoothstep(.62,.80,fin.r*.5+mid.g*.5)*.6);r=.93;N=unpackN(t,Ng,.9*(1.-far));
    vec2 dn=vec2(114.,-64.)/130.7;float pd=min(abs(dot(w,dn)),abs(dot(w,vec2(dn.x,-dn.y))));pd=min(pd,abs(length(w)-22.))+(fin.r-.5)*.35;float wk=smoothstep(1.55,1.35,pd);vec4 ga=texture2D(tAsph,p.xz/1.4);c=mix(c,vec3(.33,.285,.215)*(.70+.5*ga.b)*(.85+.3*mid.r),wk);c*=1.-.35*smoothstep(.25,.0,abs(pd-1.5));N=mix(N,unpackN(ga,Ng,.5*(1.-far)),wk);}
   vec3 sand=vec3(.50,.405,.275)*(.86+.18*fin.a+.12*mid.r);float rp=sin(dot(p.xz,vec2(9.,4.))+fin.r*7.+mid.r*16.);sand*=1.+.05*rp*(1.-far);c=mix(c,sand,sk);N=normalize(mix(N,normalize(unpackN(fin,Ng,.10)+vec3(rp*.05,0.,rp*.02)*(1.-far)),sk));
   float ws=smoothstep(-.55,-1.05,p.y+(mid.g-.5)*.25);c*=mix(1.,.48,ws*max(sk,.4));r=mix(r,.22,ws*sk);if(p.y<.2&&dist<70.)gCaus+=caustic(p.xz)*smoothstep(-.35,-1.0,p.y)*.9*(1.-smoothstep(35.,70.,dist));
   ht=.55+(mid.r-.5)*.9;
-  if(gUrb>.01){vec4 a=texture2D(tAsph,p.xz/2.6);float g=smoothstep(.55,.62,big.g*.5+mid.g*.5);vec3 u=mix(vec3(.10,.10,.102),vec3(.15,.145,.135),big.r)*(.72+.35*mid.r)*(.86+.28*a.w*(1.-far));vec3 lw=mix(vec3(.050,.092,.022),vec3(.10,.125,.036),mid.r)*(.55+.75*t.b)*(.8+.4*t.a);float uk=smoothstep(.3,.6,gUrb);c=mix(c,mix(u,lw,g),uk);r=mix(r,mix(.88,.92,g),uk);N=normalize(mix(N,mix(unpackN(a,Ng,.5*(1.-far)),Nf,g),uk));}
+  if(gUrb>.01){vec4 a=texture2D(tAsph,p.xz/2.6);float g=smoothstep(.55,.62,big.g*.5+mid.g*.5);vec3 u=mix(vec3(.10,.10,.102),vec3(.15,.145,.135),big.r)*(.72+.35*mid.r)*(.86+.28*a.w*(1.-far));vec3 lw=mix(vec3(.050,.092,.022),vec3(.10,.125,.036),mid.r)*(.55+.75*t.b)*(.8+.4*t.a)*cG;float uk=smoothstep(.3,.6,gUrb);c=mix(c,mix(u,lw,g),uk);r=mix(r,mix(.88,.92,g),uk);N=normalize(mix(N,mix(unpackN(a,Ng,.5*(1.-far)),Nf,g),uk));}
 #else
   // desert: wind-rippled sand, desert pavement of small stones, banded sandstone on the slopes
   vec4 a=texture2D(tAsph,p.xz/7.);vec4 md2=texture2D(tNoise,p.xz/11.9+.7);float peb=smoothstep(.36,.66,mid.r*.3+md2.r*.35+fin.g*.35);
   vec3 sand=mix(vec3(.46,.285,.155),vec3(.56,.40,.25),big.r*.6+mid.g*.4)*(.86+.2*fin.a);float rp=sin(dot(p.xz,vec2(18.,6.))+fin.r*9.+mid.r*22.);sand*=1.+rp*.035*(1.-peb)*(1.-far);
   vec3 gv=mix(vec3(.27,.185,.12),vec3(.42,.31,.22),a.w)*(.5+.65*a.b);c=mix(sand,gv,peb*.85*(1.-far*.4))*(.80+.4*big.g);r=.93;
   N=mix(normalize(Ng+vec3(rp*.07,0.,rp*.025)*(1.-far)),unpackN(a,Ng,1.1*(1.-far)),peb);
-  vec4 rk=rockTri(p,Ng);float bd=texture2D(tNoise,vec2(p.y/41.+mid.r*.05,.37)).r;vec3 rc=mix(vec3(.33,.13,.07),vec3(.55,.31,.18),smoothstep(.3,.7,bd))*(.5+.7*rk.b);float rs=smoothstep(.14,.32,slope+(rk.b-.5)*.2);
+  vec4 rk=rockTri(p,Ng);float bd=texture2D(tNoise,vec2(p.y/41.+mid.r*.05,.37)).r;vec3 rc=mix(vec3(.33,.13,.07),vec3(.55,.31,.18),smoothstep(.3,.7,bd))*(.5+.7*rk.b)*mix(vec3(1.),gRk,.85);float rs=smoothstep(.14,.32,slope+(rk.b-.5)*.2);
   c=mix(c,rc,rs);N=mix(N,unpackN(rk,Ng,1.2),rs);ao=mix(ao,.55+.45*rk.b,rs);ht=.62+(mid.r-.5)*.9;
 #endif
 }
@@ -132,7 +138,7 @@ void groundWeather(vec3 p,float pud,float tw,float dist,inout vec3 c,inout float
 `;
 const MAPID = { city: 0, coast: 1, alpine: 2, desert: 3, roam: 4 };
 export { GROUND };
-export const gu = () => ({ tTurf: W.tTurf, tRock: W.tRock, tAsph: W.tAsph });
+export const gu = () => ({ tTurf: W.tTurf, tRock: W.tRock, tAsph: W.tAsph, tPh: W.tPh, tPn: W.tPn, uPh: W.uPh });
 
 // ---------- shader: the road itself ----------
 function roadMaterial(map, def) {

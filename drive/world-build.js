@@ -1,7 +1,7 @@
 // Buildings: footprints with rounded corners swept into tiers, setbacks, cornices and roof plant, and one facade shader
 // that gives every wall real window depth (recess parallax, then a room behind the glass by interior mapping).
 import * as THREE from 'three';
-import { clamp, lerp, rng } from './shared.js';
+import { clamp, lerp, rng, patch, probeU } from './shared.js';
 import { worldMat, W, WEATHER } from './world-mat.js';
 
 // ---------- footprints: a list of runs, each a run of points [x, z, nx, nz] ----------
@@ -83,7 +83,7 @@ export function protoGeometry(name, lod) { const g = new Geo(lod); PROTOS[name].
 // ---------- facade shader ----------
 export function facadeMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
-  return worldMat(m, 'facade', {
+  const out = worldMat(m, 'facade', {
     inst: true, uniforms: { tBrick: W.tBrick, tAsph: W.tAsph, tSigns: W.tSigns, tRock: W.tRock },
     vPars: 'attribute vec4 aF; attribute float aK; varying vec4 vF; varying float vK,vV,vBase;',
     vMain: `float sh=length(instanceMatrix[0].xyz),sv=length(instanceMatrix[1].xyz);vF=vec4(aF.x*sh,aF.y*sh,aF.z*sv,aF.w*sv);if(aK>1.5&&aK<2.5||aK>5.5&&aK<6.5)vF=vec4(aF.x*sh,aF.y,aF.z*sh,0.);vK=aK;vV=position.y*sv;vBase=position.y*sv;`,
@@ -160,12 +160,12 @@ export function facadeMaterial() {
             vec2 pane=gl?vec2(step(.24*F,q.y),0.):vec2(1.);float mu=gl?1.:min(abs(abs(g.x)-0.),min(wh.x-abs(g.x),wh.y-abs(g.y))),fr=gl?0.:clamp(.5-(mu-.035)/aaw,0.,1.);if(!gl&&style<3.5||style>4.5)fr=max(fr,clamp(.5-(abs(g.y-wh.y*.25)-.025)/aaw,0.,1.));
             vec3 R=vec3(B,F-.35,3.6+3.*h21(id+2.));vec2 rid=id;float rp=0.;if(gl){R.x=B*3.;rid.x=floor(id.x/3.);rp=mod(cell.x,3.)*B;}float gw;vec3 in_=vec3(0);
             if(blur<.98)in_=room(clamp(vec2(q.x+o.x+rp,q.y+o.y-.1),vec2(.01),R.xy-.01),vt,R,rid,lit*1.05,0.,gw);
-            float bl=h21(id+41.);if(bl>.45){float drop=wh.y*(1.-2.*fract(bl*7.3)*.9);float bk=step(drop,g.y);vec3 bc=mix(vec3(.62,.58,.50),vec3(.40,.42,.44),step(.7,bl))*(.8+.2*step(.35,fract(g.y*13.)));in_=mix(in_,bc*(uAmbient*.42+uSunColor*.05+vec3(1.,.70,.42)*lit*.45),bk*.94);}
+            float bl=h21(id+41.);if(bl>(gl?.80:.45)){float drop=wh.y*(1.-2.*fract(bl*7.3)*.9);float bk=step(drop,g.y);vec3 bc=mix(vec3(.62,.58,.50),vec3(.40,.42,.44),step(.7,bl))*(.8+.2*step(.35,fract(g.y*13.)));in_=mix(in_,bc*(uAmbient*.42+uSunColor*.05+vec3(1.,.70,.42)*lit*.45),bk*.94);}
             vec3 avg=mix(vec3(1.,.70,.42),vec3(.85,.92,1.),step(.62,h21(id*1.3+2.)))*lit*.30+uAmbient*.05;in_=mix(in_,avg,blur);
-            vec3 tint=h2<.3?vec3(.30,.42,.50):h2<.6?vec3(.42,.48,.50):h2<.8?vec3(.26,.40,.38):vec3(.50,.42,.30);
-            float nv=max(dot(Ng,V),0.),fz=gl?.45:.10;wcG=gl?tint*.85:vec3(.10,.115,.12);gm=gl?.92:.75;if(gl){fz=1.;float vis=(1.-pow(1.-nv,3.))*.62;ge=in_*vis;wcG*=1.-.35*(1.-uNight)*0.;if(pane.x<.5){wcG=tint*.34;ge=vec3(0);gr=.14;}}
+            vec3 tint=h2<.3?vec3(.27,.345,.40):h2<.6?vec3(.37,.395,.41):h2<.8?vec3(.235,.325,.31):vec3(.42,.355,.28);
+            float nv=max(dot(Ng,V),0.),fz=gl?.45:.10;wcG=gl?tint*.85:vec3(.10,.115,.12);gm=gl?.92:.75;if(gl){fz=1.;float vis=(1.-pow(1.-nv,3.))*.62;ge=in_*vis;wcG*=.93+.14*h21(id+71.);if(pane.x<.5){wcG=tint*.34;ge=vec3(0);gr=.14;}}
             else{wcG=vec3(.16,.18,.19)*(.7+.6*pow(1.-nv,3.));ge=in_*.80;}
-            vec2 wob=vec2(h21(id+51.)-.5,h21(id+57.)-.5)*(gl?.022:.03);Nw=normalize(Ng+T*(wob.x+(dirt2.r-.5)*.006)+vec3(0,wob.y,0));
+            vec2 wob=vec2(h21(id+51.)-.5,h21(id+57.)-.5)*(gl?.0045:.02);Nw=normalize(Ng+T*(wob.x+(dirt2.r-.5)*.006)+vec3(0,wob.y,0));
             wcG=mix(wcG,style<1.5||arch?vec3(.55,.53,.48):tc*.6,fr);gm*=1.-fr;gr=mix(gr,.6,fr);ge*=1.-fr;if(gl)gr=.04+.05*h2;}
           c=mix(c,wcG,win);r=mix(r,gr,win);m=mix(m,gm,win);em+=ge*win;N=normalize(mix(N,Nw,win));ao*=mix(1.,gao,win);
         }else if(gl){c=tc*.8;m=.7;r=.35;}
@@ -195,4 +195,10 @@ export function facadeMaterial() {
     weather(diffuseColor.rgb,roughnessFactor,metalnessFactor,N,vWp,.5);
     `,
   });
+  // glass shows the streets and towers opposite, not just sky
+  patch(m, 'facadeCity', s => { probeU(s); s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform samplerCube uCubeA,uCubeB; uniform vec3 uCubePA; uniform vec4 uCubeK;\nvoid main() {').replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+#ifdef USE_ENVMAP
+if(uCubeK.x>.01&&roughnessFactor<.25&&metalnessFactor>.3){ vec3 kR=reflect(-V,N),kO=vWp-uCubePA; kO*=min(1.,45./max(length(kO),1.)); vec3 kD=kR*110.+kO; kD.y=abs(kD.y)*.96+2.; float kl=roughnessFactor*9.; vec3 k=min(mix(textureLod(uCubeB,kD,kl).rgb,textureLod(uCubeA,kD,kl).rgb,uCubeK.y),vec3(7.)); radiance=mix(radiance,k,.8); }
+#endif`); });
+  return out;
 }

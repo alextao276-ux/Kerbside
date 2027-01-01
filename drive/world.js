@@ -2,10 +2,10 @@
 import * as THREE from 'three';
 import { clamp, lerp, damp, smooth, U, QUALITY_ } from './world-dep.js';
 import { MAPS_DEF, buildTrack } from './world-track.js';
-import { makeTextures, W, worldMat } from './world-mat.js';
+import { makeTextures, W, loadPhotos, worldMat } from './world-mat.js';
 import { makeHeight, buildRoad, buildTerrain, buildWater, barrierMaterial, sweep, finishSweep, stations, PROFILES, fbm, mesh } from './world-ground.js';
 import { PROTOS, protoGeometry, facadeMaterial } from './world-build.js';
-import { PLANTS, leafAtlas, plantMaterial, bakeImpostor, setWindUniform } from './world-plants.js';
+import { PLANTS, loadPlants, plant, varyTrees, plantMaterial, bakeImpostor, setWindUniform } from './world-plants.js';
 import { PROPS, propMaterial, propAtlas, signAtlas, parkedFrom } from './world-props.js';
 import { EXAMPLES } from './specs.js';
 import { loadFleet } from './fleet.js';
@@ -35,7 +35,7 @@ export async function createWorld(renderer, scene, { map = 'city', seed = 1, qua
   const inR = (s, a, b) => s > a && s < b; info.lamps = city ? () => true : map === 'coast' ? s => fbm(s / 210, 3) > .43 : map === 'alpine' ? s => inR(s, def.village[0] - 60, def.village[1] + 40) : s => def.stops.some(([a]) => Math.abs(a - s) < 80);
 
   // ---- textures ----
-  const T = makeTextures(renderer), half = quality === 'low' ? .5 : 1, signs = signAtlas(half), props = propAtlas(half), leaves = leafAtlas(); await breathe();
+  const T = makeTextures(renderer), half = quality === 'low' ? .5 : 1, signs = signAtlas(half), props = propAtlas(half), leaves = (await Promise.all([loadPlants(), loadPhotos()]))[0]; await breathe();
   Object.assign(W, {}); W.tNoise.value = T.noise; W.tAsph.value = T.asphalt; W.tTurf.value = T.turf; W.tRock.value = T.rock; W.tBrick.value = T.brick; W.tWater.value = T.water; W.tCaus.value = T.caus; W.uLampG.value.set(0, 0, 0, 0); W.tSigns.value = signs; W.tAtlas.value = props; W.uRockT.value = { city: 0, coast: 0, alpine: 1, desert: 2 }[map]; W.uLampCol.value.set(...(city ? [1, .74, .46] : map === 'coast' ? [1, .70, .38] : [1, .66, .34]));
 
   // ---- layout, lamps ----
@@ -54,15 +54,15 @@ export async function createWorld(renderer, scene, { map = 'city', seed = 1, qua
 
   // ---- instanced things ----
   const types = {}, propM = propMaterial(), facM = facadeMaterial(), mats = [propM, facM, barM], geos = [], things = new THREE.Group(); root.add(things); let slot = 0;
-  const fleet = makeTrafficCar ? await loadFleet() : null; fleet?.park(lay.items, seed);
+  const fleet = makeTrafficCar ? await loadFleet() : null; fleet?.park(lay.items, seed); varyTrees(lay.items);
   for (const name in lay.items) {
     let lods, cls = CLASS[name], mine = fleet && name.startsWith('fleet'); if (mine) { cls = 'car'; lods = fleet.lods(name); } else if (PROTOS[name]) { cls = 'building'; lods = [0, 1].map(l => ({ geo: protoGeometry(name, l), mat: facM })); }
-    else if (PLANTS[name]) { const sp = PLANTS[name], gnd = cls === 'ground', pm = plantMaterial(sp, leaves, gnd ? DRAW.ground.dist[1] : 0); mats.push(pm.mat, pm.depth); lods = [0, 1].map(l => ({ geo: sp.make(l), mat: pm.mat, depth: pm.depth })); if (!cls) { cls = 'tree'; lods.push(bakeImpostor(renderer, lods[0].geo, sp, leaves)); mats.push(lods[2].mat); } if (name === 'scrub' || name === 'agave') lods.length = 1; }
+    else if (PLANTS[name]) { const sp = plant(name), gnd = cls === 'ground', pm = plantMaterial(sp, leaves, gnd ? DRAW.ground.dist[1] : 0); mats.push(pm.mat, pm.depth); lods = [0, 1].map(l => ({ geo: sp.make(l), mat: pm.mat, depth: pm.depth })); if (!cls) { cls = 'tree'; lods.push(bakeImpostor(renderer, lods[0].geo, sp, leaves)); mats.push(lods[2].mat); } if (name === 'scrub' || name === 'agave') lods.length = 1; }
     else { const f = PROPS[name]; lods = ONE_LOD.has(name) && name !== 'railPanel' ? [{ geo: f(0), mat: propM }] : [0, 1].map(l => ({ geo: f(l), mat: propM })); cls ??= 'small'; if (cls === 'car' && makeTrafficCar) { try { const g = parkedFrom(makeTrafficCar(EXAMPLES[{ car0: 'sedan', car1: 'hatch', car2: 'suv' }[name]], '#ffffff')); if (g) lods[0].geo = g; } catch (e) { console.warn('parked car', e); } } }
     const D = DRAW[cls]; let dist = [...D.dist]; if (cls === 'building') { dist = [140, PROTOS[name].h < 45 && city ? 560 : 1250]; } if (mine) dist = name === 'fleetShade' ? [90] : [20, 62, 190]; if (dist.length > lods.length) dist = dist.slice(-lods.length); if (lods.length > dist.length) lods.length = dist.length;
-    const S = new Scatter(name, { lods, dist, cast: D.cast, refl: D.refl ?? true, near: D.near ?? 60 }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; types[name] = S; if (name === 'fleetShade') { mats.push(lods[0].mat); S.cast = 0; for (const o of S.mesh) { o.castShadow = o.receiveShadow = false; o.renderOrder = 1; } } if (!mine || name === 'fleetShade') lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
+    const S = new Scatter(name, { lods, dist, cast: D.cast, refl: D.refl ?? true, near: D.near ?? 60 }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; S.lite = ['ground', 'small', 'panel', 'prop', 'bush'].includes(cls) || name === 'fleetShade'; types[name] = S; if (name === 'fleetShade') { mats.push(lods[0].mat); S.cast = 0; for (const o of S.mesh) { o.castShadow = o.receiveShadow = false; o.renderOrder = 1; } } if (!mine || name === 'fleetShade') lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
   }
-  const scat = Object.values(types), noRefl = scat.filter(s => !s.refl).flatMap(s => s.mesh);
+  const scat = Object.values(types), noRefl = scat.filter(s => !s.refl).flatMap(s => s.mesh), probeLite = scat.filter(s => s.lite).flatMap(s => s.mesh);
 
   // ---- traffic ----
   const traffic = createTraffic(track, def, scene, propM, makeTrafficCar, seed, fleet);
@@ -84,7 +84,7 @@ export async function createWorld(renderer, scene, { map = 'city', seed = 1, qua
   let pend = 0; const kOf = (s, k) => s.dist.at(-1) > 200 ? Math.max(.45, k) : lerp(.6, 1, Math.min(1.25, Q.density)) * 1; 
   const sph = new THREE.Sphere();
   const api = {
-    track, map, reflections: true, waterNear: !!water,
+    probeLite, track, map, reflections: true, waterNear: !!water,
     start: (() => { const s = def.start, d = def.laneW / 2 * (city ? 3 : 1), p = track.at(s); return { x: p.x + p.tz * d, z: p.z - p.tx * d, yaw: Math.atan2(p.tx, p.tz), s }; })(),
     update(dt, camera, car) {
       W.uT.value = (W.uT.value + dt) % 3600; const night = U.uNight.value; W.uLamp.value.z = damp(W.uLamp.value.z, smooth(.25, .6, night), 3, Math.min(dt, .1)); if (frame < 2) W.uLamp.value.z = smooth(.25, .6, night);
@@ -99,7 +99,7 @@ export async function createWorld(renderer, scene, { map = 'city', seed = 1, qua
     traffic, covered: s => info.cover(s), get tunnel() { return tun; },
     setQuality(q) { Q = QUALITY_(q); if (!Q.refl) mirror.free(); v.x = 1e9; api.setDensity?.(); },
     stats() { const o = { types: {}, tris: 0, calls: 0 }; for (const s of scat) s.mesh.forEach((m, i) => { if (!m.visible) return; const t = m.count * m.userData.tris; o.types[s.name + i] = [m.count, t]; o.tris += t; o.calls++; }); return o; }, layout: lay, info, def, height: H, group: root,
-    dispose() { scene.remove(root); traffic.dispose(); life.dispose(); mirror.dispose(); T.dispose(); signs.dispose(); props.dispose(); leaves.dispose(); lampTex.dispose(); root.traverse(o => { o.geometry?.dispose?.(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) { m.userData.own?.forEach(t => t.dispose()); m.dispose(); } }); geos.forEach(g => g.dispose()); mats.forEach(m => m.dispose()); U.uReflOn.value = 0; U.uRefl.value = null; },
+    dispose() { scene.remove(root); traffic.dispose(); life.dispose(); mirror.dispose(); T.dispose(); signs.dispose(); props.dispose(); if (!leaves.userData.keep) leaves.dispose(); lampTex.dispose(); root.traverse(o => { o.geometry?.dispose?.(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) { m.userData.own?.forEach(t => t.dispose()); m.dispose(); } }); geos.forEach(g => g.dispose()); mats.forEach(m => m.dispose()); U.uReflOn.value = 0; U.uRefl.value = null; },
   };
   track.tunnel = (x, z) => { const n = track.near(x, z); return info.cover(n.s) > .5; }; track.cover = s => info.cover(s);
   const S = { grip: 1, rough: 0, type: 'road' }, best = [], D = {}; let sHint = 0; traffic.setDensity(.5);
