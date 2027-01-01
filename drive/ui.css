@@ -328,3 +328,6 @@
 @keyframes kdcue{0%{stroke-dashoffset:100;opacity:0}15%{opacity:1}60%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
 @keyframes kdtip{0%,45%{opacity:0}60%{opacity:1}100%{opacity:0}}
 @keyframes kdlook{30%{transform:scale(1.09)}60%{transform:scale(.98)}}
+.kd-coin{left:var(--sl);top:calc(var(--st) + var(--u)*130 + 36px);display:flex;align-items:center;gap:6px;height:26px;padding:0 14px 0 6px;background:var(--glass);clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%);font-size:17px;font-weight:700}
+.kd-coin[hidden]{display:none}.kd-coin i{width:14px;height:14px;border-radius:50%;background:#ffc94a;box-shadow:inset 0 0 0 2px #b97d12}.kd-coin small{display:none;font-size:14px;color:#ffc94a}.kd-coin.on small{display:inline}
+.kd.ign .kd-coin{opacity:0}

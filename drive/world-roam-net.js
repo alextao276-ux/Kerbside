@@ -2,6 +2,7 @@
 // Sea in the west and south, a flat harbour city, hills, a lake basin and a mountain with a hairpin pass. x grows east, z grows south.
 import { clamp, lerp, smooth } from './shared.js';
 import { fbm, noise, ridge } from './world-ground.js';
+import { relief } from './world-relief.js';
 
 export const SIZE = 5120, HALF = SIZE / 2, CELL = 4, N = SIZE / CELL + 1, WATER = -1.2;
 export const QUAY = { x: -1104, z0: -372, z1: 432 };
@@ -124,6 +125,7 @@ export function buildNet() {
   for (const e of edges) { const h = e.half, R = h + 46, grid = e.A.id[0] === 'g' && e.B.id[0] === 'g'; for (let i = 0; i < e.n; i += 2) { const k = e.i0 + i, x = X[k], z = Z[k], tx = TX[k], tz = TZ[k], y = Y[k], g = G[k], b = K[k], i0 = Math.max(0, Math.ceil((x - R + HALF) / CELL)), i1 = Math.min(N - 1, Math.floor((x + R + HALF) / CELL)), j0 = Math.max(0, Math.ceil((z - R + HALF) / CELL)), j1 = Math.min(N - 1, Math.floor((z + R + HALF) / CELL));
       for (let j = j0; j <= j1; j++) { const dz = j * CELL - HALF - z; for (let q = i0; q <= i1; q++) { const dx = q * CELL - HALF - x, d2 = dx * dx + dz * dz; if (d2 > R * R) continue; const al = dx * tx + dz * tz, la = dx * tz - dz * tx, o = j * N + q, aa = Math.abs(al), dm = (aa < 2.2 ? Math.abs(la) : Math.sqrt(la * la + (aa - 2) * (aa - 2))) - h; if (dm < DM[o]) DM[o] = dm; let w = 1 / (d2 + 3); w = w * w * w; SW[o] += w; SY[o] += w * (y + g * clamp(al, -6, 6) - b * clamp(la, -h - 4, h + 4)); } } } }
   for (let o = 0; o < N * N; o++) { const x = (o % N) * CELL - HALF, z = ((o / N) | 0) * CELL - HALF, d = DM[o], cy = cityness(x, z); if (d < 46) { const f = SY[o] / SW[o], e = d - 5.5; if (e <= 0) { H[o] = f; continue; } const df = H[o] - f, r = clamp(Math.abs(df) * (df > 0 ? 1.7 : 2.1), 7, 40), k = smooth(0, r, e); H[o] = f + df * k; } if (cy > 30 && H[o] > .6) { const k = smooth(4, 22, d) * smooth(30, 90, cy); H[o] += k * ((noise(x / 21, z / 21) - .5) * 1.1 + (noise(x / 9.5, z / 9.5) - .5) * .45) * (H[o] > 60 ? 2.2 : 1); } }
+  if (relief) for (let j = 2; j < N - 2; j++) for (let i = 2; i < N - 2; i++) { const d = relief.at(i * CELL - HALF, j * CELL - HALF); if (d > .05 || d < -.05) H[j * N + i] += d * smooth(14, 40, DM[j * N + i]); }
   const height = (x, z) => {
     if (x > QUAY.x - .6 && x < -1080 && z > QUAY.z0 && z < QUAY.z1) return 0;
     let u = (x + HALF) / CELL, v = (z + HALF) / CELL; u = u < 1 ? 1 : u > N - 3 ? N - 3 : u; v = v < 1 ? 1 : v > N - 3 ? N - 3 : v; const i = u | 0, j = v | 0, t = u - i, s = v - j, t2 = t * t, t3 = t2 * t, s2 = s * s, s3 = s2 * s, a = 1 - 3 * t + 3 * t2 - t3, b = 3 * t3 - 6 * t2 + 4, c = -3 * t3 + 3 * t2 + 3 * t + 1, o = (j - 1) * N + i - 1, o1 = o + N, o2 = o1 + N, o3 = o2 + N;

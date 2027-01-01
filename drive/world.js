@@ -12,18 +12,19 @@ import { loadFleet } from './fleet.js';
 import { Scatter } from './world-scatter.js';
 import { createTraffic } from './world-traffic.js';
 import { layoutMap } from './world-maps.js';
+import { loadRelief } from './world-relief.js';
 import { createMirror } from './world-mirror.js';
 import { createLife } from './world-life.js';
 
 // How far each kind of thing is drawn on "high", and at which distances its detail drops. far 1 = QUALITY.far.
 export const DRAW = {
-  building: { dist: [170, 1250], cast: 1, near: 150 }, tree: { dist: [48, 95, 950], cast: 2, near: 80 }, bigprop: { dist: [90, 420], cast: 1 }, prop: { dist: [38, 170], cast: 1 }, small: { dist: [70], cast: 1, refl: false, near: 30 }, panel: { dist: [34, 110], cast: 1, refl: false, near: 40 }, ground: { dist: [26, 62], cast: 0, refl: false, near: 20 }, bush: { dist: [40, 130], cast: 1, refl: false, near: 40 }, car: { dist: [34, 150], cast: 1 }, mesa: { dist: [330, 2600], cast: 1, near: 330 }, sign: { dist: [55, 240], cast: 1 }, far: { dist: [55, 620], cast: 1 },
+  building: { dist: [170, 1250], cast: 1, near: 150 }, tree: { dist: [48, 95, 950], cast: 2, near: 80 }, bigprop: { dist: [90, 420], cast: 1 }, prop: { dist: [38, 170], cast: 1 }, small: { dist: [70], cast: 1, refl: false, near: 30 }, panel: { dist: [34, 110], cast: 1, refl: false, near: 40 }, ground: { dist: [26, 62], cast: 0, refl: false, near: 20 }, bush: { dist: [40, 130], cast: 1, refl: false, near: 40 }, car: { dist: [34, 150], cast: 1 }, mesa: { dist: [210, 720, 2800], cast: 2, near: 330 }, sign: { dist: [55, 240], cast: 1 }, far: { dist: [55, 620], cast: 1 },
 };
 export const CLASS = { lampCity: 'far', lampPost: 'far', pier: 'far', gantry: 'far', pole: 'bigprop', railPanel: 'panel', armPost: 'small', fencePost: 'small', stone: 'small', mesaA: 'mesa', mesaB: 'mesa', butte: 'mesa', car0: 'car', car1: 'car', car2: 'car', bill0: 'far', bill1: 'far', bill2: 'far', bill3: 'far', bill4: 'far', pylonMotel: 'far', pylonFuel: 'far', tank: 'far', lighthouse: 'far', boat: 'far', boulderA: 'bigprop', boulderB: 'bigprop', cactusA: 'bigprop', cactusB: 'bigprop', bench: 'prop', bin: 'prop', planter: 'prop', shelter: 'sign', awning: 'sign', blade: 'sign', signal: 'sign', bush: 'bush', oleander: 'bush', sage: 'bush', scrub: 'bush', agave: 'bush', grass: 'ground', meadow: 'ground', drygrass: 'ground', bunch: 'ground' };
 export const ONE_LOD = new Set(['railPanel', 'bench', 'bin', 'planter', 'bollard', 'stone']);
 
 export async function createWorld(renderer, scene, { map = 'city', seed = 1, quality = 'high', makeTrafficCar = null } = {}) {
-  if (map === 'roam') return (await import('./world-roam.js')).createRoam(renderer, scene, { seed, quality, makeTrafficCar });
+  await loadRelief(map); if (map === 'roam') return (await import('./world-roam.js')).createRoam(renderer, scene, { seed, quality, makeTrafficCar });
   if (!MAPS_DEF[map]) map = 'city';
   const def = MAPS_DEF[map], track = buildTrack(def), L = track.length, H = makeHeight(map, track, def), city = map === 'city', root = new THREE.Group(), ground = new THREE.Group(), breathe = () => new Promise(r => setTimeout(r)); root.name = 'world-' + map; root.add(ground); scene.add(root);
   let Q = QUALITY_(quality); setWindUniform(U.uWind); W.uSeaX.value = map === 'city' ? -1e9 : 1e9;
@@ -58,7 +59,7 @@ export async function createWorld(renderer, scene, { map = 'city', seed = 1, qua
   for (const name in lay.items) {
     let lods, cls = CLASS[name], mine = fleet && name.startsWith('fleet'); if (mine) { cls = 'car'; lods = fleet.lods(name); } else if (PROTOS[name]) { cls = 'building'; lods = [0, 1].map(l => ({ geo: protoGeometry(name, l), mat: facM })); }
     else if (PLANTS[name]) { const sp = plant(name), gnd = cls === 'ground', pm = plantMaterial(sp, leaves, gnd ? DRAW.ground.dist[1] : 0); mats.push(pm.mat, pm.depth); lods = [0, 1].map(l => ({ geo: sp.make(l), mat: pm.mat, depth: pm.depth })); if (!cls) { cls = 'tree'; lods.push(bakeImpostor(renderer, lods[0].geo, sp, leaves)); mats.push(lods[2].mat); } if (name === 'scrub' || name === 'agave') lods.length = 1; }
-    else { const f = PROPS[name]; lods = ONE_LOD.has(name) && name !== 'railPanel' ? [{ geo: f(0), mat: propM }] : [0, 1].map(l => ({ geo: f(l), mat: propM })); cls ??= 'small'; if (cls === 'car' && makeTrafficCar) { try { const g = parkedFrom(makeTrafficCar(EXAMPLES[{ car0: 'sedan', car1: 'hatch', car2: 'suv' }[name]], '#ffffff')); if (g) lods[0].geo = g; } catch (e) { console.warn('parked car', e); } } }
+    else { const f = PROPS[name]; lods = ONE_LOD.has(name) && name !== 'railPanel' ? [{ geo: f(0), mat: propM }] : (cls === 'mesa' ? [0, 1, 2] : [0, 1]).map(l => ({ geo: f(l), mat: propM })); cls ??= 'small'; if (cls === 'car' && makeTrafficCar) { try { const g = parkedFrom(makeTrafficCar(EXAMPLES[{ car0: 'sedan', car1: 'hatch', car2: 'suv' }[name]], '#ffffff')); if (g) lods[0].geo = g; } catch (e) { console.warn('parked car', e); } } }
     const D = DRAW[cls]; let dist = [...D.dist]; if (cls === 'building') { dist = [140, PROTOS[name].h < 45 && city ? 560 : 1250]; } if (mine) dist = name === 'fleetShade' ? [90] : [20, 62, 190]; if (dist.length > lods.length) dist = dist.slice(-lods.length); if (lods.length > dist.length) lods.length = dist.length;
     const S = new Scatter(name, { lods, dist, cast: D.cast, refl: D.refl ?? true, near: D.near ?? 60 }); for (const [x, y, z, yaw, sx, sy, sz, e, up] of lay.items[name]) S.add(x, y, z, yaw, sx, sy, sz, e, up); S.finish(things); S.slot = slot++; S.lite = ['ground', 'small', 'panel', 'prop', 'bush'].includes(cls) || name === 'fleetShade'; types[name] = S; if (name === 'fleetShade') { mats.push(lods[0].mat); S.cast = 0; for (const o of S.mesh) { o.castShadow = o.receiveShadow = false; o.renderOrder = 1; } } if (!mine || name === 'fleetShade') lods.forEach(l => geos.push(l.geo)); if (slot % 6 === 0) await breathe();
   }

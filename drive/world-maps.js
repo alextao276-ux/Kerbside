@@ -105,7 +105,7 @@ export function layoutMap(map, def, track, H, info, seed) {
   if (map === 'desert') {
     ring((s, side) => Math.abs(curveAt(s)) > 1 / 130 ? { type: 'armco' } : { type: 'pipe' });
     // buttes and mesas, some near enough to tower over the road
-    const spot = (t, x, z, k, h) => { const n = track.near(x, z), R = { mesaA: 60, mesaB: 42, butte: 13 }[t] * k * 2.1; if (Math.abs(n.d) < R + 16) return false; const b = box(x, z, 0, R * 1.5, R * 1.5); if (hits(b)) return false; claim(b); put(t, x, H(x, z, n.s, n.d) - 1.5, z, r() * 6.283, k, h, k); return true; };
+    const spot = (t, x, z, k, h) => { const n = track.near(x, z), R = { mesaA: 60, mesaB: 42, butte: 13 }[t] * k * 2.1; if (Math.abs(n.d) < R + 16) return false; const b = box(x, z, 0, R * 1.5, R * 1.5); if (hits(b)) return false; let lo = 1e9, hi = -1e9; for (let a = 0; a < 9; a++) { const X = x + (a ? Math.cos(a * .785) * R * .5 : 0), Z = z + (a ? Math.sin(a * .785) * R * .5 : 0), q = track.near(X, Z), y = H(X, Z, q.s, q.d); lo = Math.min(lo, y); hi = Math.max(hi, y); } if (hi - lo > 12 + R * .10 || hi > 46) return false; claim(b); put(t, x, lo - 1.5, z, r() * 6.283, k, h, k); return true; };
     for (let i = 0; i < 260; i++) { const s = r() * L, side = r() < .55 ? 1 : -1, t = pick(['mesaA', 'mesaB', 'butte', 'butte', 'mesaB']), p = at(s, side, 48 + Math.pow(r(), 1.5) * 520); spot(t, p.x, p.z, .55 + r() * .9, .5 + r() * .75); }
     for (let i = 0; i < 40; i++) { const a = r() * 6.283, d = 1500 + r() * 500; spot(pick(['mesaA', 'mesaB']), Math.cos(a) * d - 80, Math.sin(a) * d - 80, 1.4 + r() * 1.6, 1.0 + r() * 1.3); }
     // roadside stops: fuel and diner, motel

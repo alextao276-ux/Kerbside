@@ -7,12 +7,12 @@ export const defaultSettings = {
   nitro: true, units: 'kmh', camera: 'cockpit', fov: 72, shake: .6, headLook: true, lookBack: true,
   map: 'roam', weather: 'clear', time: 17.2, timeFlow: 0, traffic: .5,        // time in hours; timeFlow = game minutes per real second
   quality: 'auto',           // auto low medium high ultra
-  scale: 1, shadows: true, reflections: true, ao: true, bloom: true, motionBlur: .6, bars: false, theme: 'workshop', volumetric: true, grain: .25, grade: 'cinema', // cinema natural film cool warm neon mono
+  scale: 1, shadows: true, reflections: true, ao: true, bloom: true, motionBlur: .3, bars: false, theme: 'workshop', volumetric: true, grain: .05, grade: 'cinema', // cinema natural film cool warm neon mono
   master: .9, engine: 1, road: .7, ambience: .7,
 };
 export const QUALITY = { // features read from here; the settings switches above can only turn things further off
-  low: { dpr: 1.15, out: 2, taa: true, shadow: 1024, refl: 0, ao: false, msaa: 0, blurTaps: 5, density: .45, far: 700, particles: .4 },
-  medium: { dpr: 1.55, out: 2.6, taa: true, shadow: 2048, refl: .4, ao: false, msaa: 2, blurTaps: 7, density: .7, far: 1100, particles: .7 },
-  high: { dpr: 2, out: 3, taa: true, shadow: 3072, refl: .6, ao: true, msaa: 4, blurTaps: 9, density: 1, far: 1600, particles: 1 },
-  ultra: { dpr: 2.6, out: 3, taa: true, shadow: 4096, refl: .8, ao: true, msaa: 4, blurTaps: 13, density: 1.25, far: 2200, particles: 1.4 },
+  low: { dpr: 1.5, out: 3, taa: true, shadow: 1024, refl: 0, ao: false, msaa: 0, blurTaps: 5, density: .45, far: 700, particles: .4 },
+  medium: { dpr: 1.75, out: 3, taa: true, shadow: 2048, refl: .4, ao: false, msaa: 2, blurTaps: 7, density: .7, far: 1100, particles: .7 },
+  high: { dpr: 2.1, out: 3, taa: true, shadow: 3072, refl: .6, ao: true, msaa: 4, blurTaps: 9, density: 1, far: 1600, particles: 1 },
+  ultra: { dpr: 2.7, out: 3, taa: true, shadow: 4096, refl: .8, ao: true, msaa: 4, blurTaps: 13, density: 1.25, far: 2200, particles: 1.4 },
 };

@@ -19,8 +19,8 @@ import { createGarage } from './garage.js';
 const tick = () => new Promise(r => { let d = false; const f = () => { if (!d) { d = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); });
 const DUST = { city: '#8d877c', coast: '#a8977a', alpine: '#6f6248', desert: '#b98a5c' };
 
-export async function startDrive({ host, spec: raw, custom, settings, glb, onSettings, onCustom, onExit, onAction, start = 'drive' }) {
-  const spec = cleanSpec(raw), L = layout(spec); custom = { ...defaultCustom(spec), ...custom }; settings = { ...defaultSettings, ...settings };
+export async function startDrive({ host, spec: raw, custom, settings, glb, onSettings, onCustom, onExit, onAction, onCoins, coins = 0, start = 'drive' }) {
+  const spec = cleanSpec(raw), L = layout(spec); custom = { ...defaultCustom(spec), ...custom }; settings = { ...defaultSettings, ...settings }; if (settings.sv !== 3) Object.assign(settings, { sv: 3, quality: 'auto', grain: defaultSettings.grain, motionBlur: defaultSettings.motionBlur }); // once, for everyone who saved the older, softer picture
   let dead = false, paused = true, raf = 0; const stops = [];
   const canvas = document.createElement('canvas');
   const state = { camera: settings.camera, fps: 60, lap: { time: 0, best: 0, last: 0, n: 0, started: false }, shake: 0, garage: false, engine: settings.ignition === false ? 'on' : 'off', engT: 9, startCam: null }; // engine: off, acc (dash awake), crank, on
@@ -176,6 +176,10 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   // ---------- the car on the road ----------
   const wp = Array.from({ length: 4 }, () => ({ x: 0, y: 0, z: 0, type: 'road', rough: 0 })), bodyIn = { steer: 0, spin: null, susp: null, brake: 0, throttle: 0, head: 0, reverse: false, nitro: 0, indicator: 0, rain: 0, speed: 0 }, cabIn = { wheelAngle: 0, rpm: 0, redline: spec.engine.redline, speed: 0, units: 'kmh', gear: 'N', throttle: 0, brake: 0, clutch: 0, nitro: 1, indicator: 0, head: 0, night: 0, rain: 0, time: 0, odo: 0, boost: 0 }, audIn = { cockpit: true, rain: 0, wind: 0, surfaceType: 'road', traffic: null };
   let head = 0, odo = 0; const nav = {};
+  // coins: one for every 65 metres really covered, and a bonus for every 4 km without a knock. Only real movement counts, never spinning wheels or jumping back to the road.
+  if (onCoins) ui.coins(coins);
+  const purse = { x: 0, z: 0, on: false, m: 0, clean: 0 };
+  function earn(s, knock) { const dx = s.x - purse.x, dz = s.z - purse.z, d = Math.sqrt(dx * dx + dz * dz), ok = purse.on; purse.x = s.x; purse.z = s.z; purse.on = true; if (knock) purse.clean = 0; if (!ok || d > 9) return; purse.m += d; purse.clean += d; let n = 0, bonus = false; if (purse.m >= 65) { purse.m -= 65; n = 1; } if (purse.clean >= 4000) { purse.clean = 0; n += 20; bonus = true; } if (n) { coins += n; ui.coins(coins, bonus ? '+20 clean driving' : ''); onCoins(n); } }
   function sync(dt) {
     const s = phys.s, r = body.root; if (state.garage && garage) { bodyIn.throttle = bodyIn.brake = bodyIn.nitro = 0; bodyIn.speed = 0; bodyIn.steer = -.3; bodyIn.head = .5; body.update(dt || .016, bodyIn); return; } r.position.set(s.x, (s.y || 0) + (s.heave || 0), s.z); eu.set(s.pitch || 0, s.yaw, s.roll || 0); r.quaternion.setFromEuler(eu); r.updateMatrixWorld();
     const want = state.engine === 'off' && !state.garage ? 0 : Math.max(U.uNight.value > .25 ? 1 : 0, sky.state.rain > .3 || sky.state.fog > .5 || world.track.tunnel?.(s.x, s.z) ? .8 : 0); head = damp(head, want, 4, dt); U.uHead.value = head; const nat = settings.map === 'city' || (world.open && world.urban?.(s.x, s.z) > .5); U.uStreet.value.set(state.garage && garage ? 0 : damp(U.uStreet.value.x, nat ? .95 : .7, 2, dt || 1), odo % 1e4, damp(U.uStreet.value.z, nat ? 13 : 16, 2, dt || 1), damp(U.uStreet.value.w, nat ? 1 : .35, 2, dt || 1)); U.uNeon.value = nat ? 1 : .2;
@@ -196,6 +200,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
       else { const s = phys.s; s.rpm = state.engine === 'crank' && spec.engine.type !== 'ev' ? 230 + 60 * Math.sin(U.uTime.value * 40) : 0; s.load = s.throttle = s.boost = 0; s.brake = inp.brake; } // parked: nothing turns until the driver starts it
       const c = phys.collide?.(world.track, world.traffic, world); if (c?.strength > .02) { state.shake = Math.min(1, state.shake + c.strength); if (c.strength > .08) audio.hit(c.strength); fx.sparks(c.x ?? phys.s.x, (phys.s.y || 0) + .5, c.z ?? phys.s.z, phys.s.vx, phys.s.vz, Math.min(14, Math.ceil(c.strength * 30))); }
       if (world.open) hint = world.track.near(phys.s.x, phys.s.z, hint).s; else laps(dt);
+      if (onCoins) earn(phys.s, c?.strength > .12);
     }
     state.shake = damp(state.shake, 0, 5, dt); state.rough = wp[0].rough + wp[1].rough; sync(paused ? 0 : dt); if (!paused) fx.update(dt, phys.s, wp, L.tyreW);
   }
@@ -203,7 +208,7 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
   function frame(dt) {
     renderer.info.reset();
     if (state.garage === 'room') { gview.orbit = orbit.g || 0; U.uStreet.value.x = 0; U.uCubeK.value.x = 0; garage.update(dt, gview); pinfo.dt = dt; pinfo.car.speed = pinfo.car.nitro = 0; pinfo.car.cockpit = false; pinfo.car.mat = body.root.matrixWorld; pinfo.sky = garage.sky; post.render(garage.scene, garage.camera, pinfo); uiIn.s = phys.s; ui.update(dt, uiIn); return; } moveCam(dt); sky.update(dt, cam, body.root.position); world.update(paused ? 0 : dt, cam, carInfo());
-    const inside = state.camera === 'cockpit' && !state.garage; if (probe && !state.garage && settings.reflections) { probeHide.length = 0; probeHide.push(body.root, cabin.root, fx.mesh, fx.skids); probe.update(body.root.position, probeHide, world.probeLite || [], qName === 'ultra' ? 2 : 1); } else U.uCubeK.value.x = 0; if (settings.reflections) { hideRefl.length = 0; hideRefl.push(cabin.root, fx.mesh, fx.skids); world.beforeRender(cam, hideRefl); } else U.uReflOn.value = 0;
+    const inside = state.camera === 'cockpit' && !state.garage; if (probe && !state.garage && settings.reflections) { probeHide.length = 0; probeHide.push(body.root, cabin.root, fx.mesh, fx.skids); probe.update(body.root.position, probeHide, world.probeLite || [], qName === 'ultra' ? 1 : (state.pf = !state.pf) ? 0 : 1); } else U.uCubeK.value.x = 0; if (settings.reflections) { hideRefl.length = 0; hideRefl.push(cabin.root, fx.mesh, fx.skids); world.beforeRender(cam, hideRefl); } else U.uReflOn.value = 0;
     if (inside) cabin.renderMirror?.(renderer, scene, body.root);
     pinfo.dt = dt; pinfo.car.speed = phys.s.speed; pinfo.car.nitro = phys.s.nitroOn ? 1 : 0; pinfo.car.cockpit = inside; pinfo.car.mat = body.root.matrixWorld; pinfo.sky = sky; post.render(scene, cam, pinfo); fx.clearRanges();
     if (sky.flash.id !== state.bolt) { state.bolt = sky.flash.id; if (!paused && state.bolt) audio.thunder(sky.flash.delay, sky.flash.strength); }
@@ -221,20 +226,26 @@ export async function startDrive({ host, spec: raw, custom, settings, glb, onSet
     const was = state.camera, off = []; scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; off.push(o); } }); try { for (const c of was === 'cockpit' ? ['chase', 'cockpit'] : ['cockpit', was]) { setCam(c); frame(.016); flushGPU(); await tick(); if (dead) return; } } finally { for (const o of off) o.frustumCulled = true; }
     if (!auto) { state.gpu = 0; return; } const beats = await new Promise(r => { const a = []; let p = 0; const f = t => { if (p) a.push(t - p); p = t; if (a.length < 9 && !dead) requestAnimationFrame(f); else r(a.sort((x, y) => x - y)[a.length >> 1]); }; requestAnimationFrame(f); setTimeout(() => r(16.7), 900); });
     base = clamp(beats || 16.7, 8, 34); const budget = Math.max(base, 16.6) * .92, L = ['low', 'medium', 'high', 'ultra'];
-    for (let i = 0; i < 6 && !dead; i++) {
-      const c = state.gpu = await cost(!i), k = L.indexOf(qName); if (c > 400) { qName = 'low'; dyn = .7; applyQuality(); break; }
+    for (let i = 0; i < 7 && !dead; i++) {
+      const c = state.gpu = await cost(!i), k = L.indexOf(qName); if (c > 400) { qName = 'low'; dyn = least(); applyQuality(); break; }
       if (c <= budget) { if (i) break; if (k === 2 && c < budget * .36) { qName = 'ultra'; dyn = 1; applyQuality(); await tick(); continue; } if (c < budget * .7) { dyn = clamp(Math.sqrt(budget * .85 / c), 1, TOP); resize(); await tick(); } break; }
-      if (dyn > .66) dyn = Math.max(.64, dyn * clamp(Math.sqrt(budget / c), .72, .94)); else { if (c < budget * 1.6) break; if (k < 1) { dyn = .6; resize(); break; } qName = L[k - 1]; dyn = .85; }
+      if (dyn > least() + .02) dyn = Math.max(least(), dyn * clamp(Math.sqrt(budget / c), .72, .94)); else { if (c < budget * 1.35 || k < 1) break; qName = L[k - 1]; dyn = 1; } // features go before sharpness does
       applyQuality(); await tick();
     }
   }
-  const TOP = 1.5; let pxN = 0, slow = 0, fast = 0, ema = 16, base = 16.7, calm = 0, worstT = 0, hold = 5000, climbed = 1e9;
+  // The picture never drops below this many dots, however hard the phone is working: a soft picture is worse than a few frames lost.
+  const LEAST = 1.45, least = () => Math.min(1, Math.min(devicePixelRatio || 1, LEAST) / Math.min(devicePixelRatio || 1, QUALITY[qName].dpr));
+  const TOP = 1.5; let tried = null, rest = 0; let pxN = 0, slow = 0, fast = 0, ema = 16, base = 16.7, calm = 0, worstT = 0, hold = 5000, climbed = 1e9;
   function pace(ms) {
     ema = ema * .94 + ms * .06; state.fps = 1000 / ema; state.worst = Math.max(state.worst || 0, ms); if ((worstT += ms) > 4000) { worstT = 0; state.worst = ms; } if (paused) { calm = 0; slow = fast = 0; ema = base; return; } if ((calm += ms) < 1500 || !auto) return; // the first moments after a pause don't count
     if (ema > Math.max(base * 1.22, 18.8)) { slow += ms; fast = 0; } else { slow = Math.max(0, slow - ms * 2); fast += ms; }
     climbed += ms;
-    if (slow > 700) { slow = 0; calm = 600; if (climbed < 5000) hold = Math.min(90000, hold * 2.5); if (dyn > .6) { dyn = Math.max(.6, dyn - (ema > Math.max(base, 16.7) * 1.8 ? .15 : .08)); resize(); } else if (ema > 29) { const o = ['low', 'medium', 'high', 'ultra'], i = o.indexOf(qName); if (i > 0) { qName = o[i - 1]; dyn = .8; applyQuality(); } } }
-    if (fast > hold && dyn < TOP - .02) { fast = climbed = 0; calm = 800; dyn = Math.min(TOP, dyn + .1); resize(); } // keeps sharpening while the phone holds its pace; a step that was too much is undone and the next try waits longer
+    // did the last cut actually buy any speed? If not, the phone is holding itself back (Low Power Mode, heat) or the screen is the limit, so the sharp picture comes straight back and that pace becomes the normal one
+    if (tried && (tried.t += ms) > 2200) { const gain = tried.ema / ema; if (gain < 1.07) { dyn = tried.dyn; if (tried.q !== qName) { qName = tried.q; applyQuality(); } else resize(); base = Math.min(40, ema); rest = 45000; calm = 0; slow = 0; } tried = null; }
+    rest = Math.max(0, rest - ms);
+    if (slow > 900 && !tried && !rest) { slow = 0; calm = 600; if (climbed < 5000) hold = Math.min(90000, hold * 2.5); const o = ['low', 'medium', 'high', 'ultra'], i = o.indexOf(qName), was = { t: 0, ema, dyn, q: qName }; if (dyn > least() + .02) { dyn = Math.max(least(), dyn - (ema > Math.max(base, 16.7) * 1.6 ? .2 : .1)); resize(); tried = was; } else if (i > 0) { qName = o[i - 1]; dyn = 1; applyQuality(); tried = was; } else { base = Math.min(40, ema); rest = 60000; } }
+    if (ema < 19 && base > 19) base = 16.7;
+    if (fast > hold && !tried && ema < 19.5 && dyn < TOP - .02) { fast = climbed = 0; calm = 800; dyn = Math.min(TOP, dyn + .1); resize(); } // keeps sharpening while the phone holds its pace; a step that was too much is undone and the next try waits longer
   }
   let lastT = 0;
   function loop(t) { if (dead) return; raf = requestAnimationFrame(loop); const ms = Math.min(100, t - lastT || 16); lastT = t; if (state.loading) return; const dt = Math.min(.05, ms / 1000); step(dt); frame(dt); pace(ms); }

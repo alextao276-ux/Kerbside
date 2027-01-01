@@ -10,6 +10,7 @@ import { PROPS, propMaterial, propAtlas, signAtlas, parkedFrom } from './world-p
 import { EXAMPLES } from './specs.js';
 import { loadFleet } from './fleet.js';
 import { Scatter } from './world-scatter.js';
+import { shadeLand, heightTexture } from './world-relief.js';
 import { createMirror } from './world-mirror.js';
 import { DRAW, CLASS, ONE_LOD } from './world.js';
 import { buildNet, SIZE, HALF, CELL, N, WATER, QUAY } from './world-roam-net.js';
@@ -70,7 +71,9 @@ export async function createRoam(renderer, scene, { seed, quality, makeTrafficCa
   for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { build(nodeOf(0, i, j)); if (i === 2) await breathe(); }
 
   // ---- water ----
+  const hN2 = () => { const o = new Float32Array(640 * 640); for (let j = 0; j < 640; j++) for (let i = 0; i < 640; i++) o[j * 640 + i] = net.H[Math.min(N - 1, j * 2 + 1) * N + Math.min(N - 1, i * 2 + 1)]; return o; };
   const hN = 640, hD = new Uint16Array(hN * hN); for (let j = 0; j < hN; j++) for (let i = 0; i < hN; i++) { const x = (i + .5) * 8 - HALF, z = (j + .5) * 8 - HALF, inQ = x > QUAY.x && x < -1070 && z > QUAY.z0 && z < QUAY.z1; hD[j * hN + i] = THREE.DataUtils.toHalfFloat(inQ ? -5 : height(x, z)); } const tHgt = new THREE.DataTexture(hD, hN, hN, THREE.RedFormat, THREE.HalfFloatType); tHgt.minFilter = tHgt.magFilter = THREE.LinearFilter; tHgt.needsUpdate = true;
+  shadeLand(landM, heightTexture(hN2(), 640), -HALF, -HALF, SIZE, 640);
   const waterM = roamWaterMaterial(tHgt, SIZE, WATER), waters = []; { const add = (x0, z0, x1, z1, n) => { const p = [], no = [], ix = []; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { p.push(lerp(x0, x1, i / n), WATER, lerp(z0, z1, j / n)); no.push(0, 1, 0); } for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1; ix.push(a, c, b, b, c, d); } const m = new THREE.Mesh(mesh(p, no, ix, {}), waterM); m.matrixAutoUpdate = false; m.name = 'water'; flat.add(m); waters.push(m); };
     for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { const x = i * 640 - HALF, z = j * 640 - HALF; let wet = false; for (let b = 0; b < 40 && !wet; b++) for (let a = 0; a < 40; a++) if (net.H[Math.min(N - 1, (j * 160 + b * 4)) * N + Math.min(N - 1, i * 160 + a * 4)] < WATER + .3) { wet = true; break; } if (wet) add(x, z, x + 640, z + 640, 4); } const F = 14000; add(-F, -F, F, -HALF, 2); add(-F, HALF, F, F, 2); add(-F, -HALF, -HALF, HALF, 2); add(HALF, -HALF, F, HALF, 2); }
 

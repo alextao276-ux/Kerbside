@@ -126,16 +126,17 @@ const TAA = HEAD + /* glsl */`uniform sampler2D tC,tD,tM,tP;uniform vec2 uIn,uOu
 vec3 Y(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}vec3 R(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 vec3 hist(vec2 u){vec2 p=u/uOut,c=floor(p-.5)+.5,f=p-c,w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2,a=(c-1.)*uOut,b=(c+w2/w)*uOut,d=(c+2.)*uOut;
  vec4 s=vec4(texture2D(tP,vec2(b.x,a.y)).rgb,1.)*w.x*w0.y+vec4(texture2D(tP,vec2(a.x,b.y)).rgb,1.)*w0.x*w.y+vec4(texture2D(tP,b).rgb,1.)*w.x*w.y+vec4(texture2D(tP,vec2(d.x,b.y)).rgb,1.)*w3.x*w.y+vec4(texture2D(tP,vec2(b.x,d.y)).rgb,1.)*w.x*w3.y;return max(s.rgb/s.a,0.);}
-void main(){vec2 s=(vUv-uJ)/uIn,t=floor(s)+.5,f=s-t;vec3 c=vec3(0.),m=vec3(0.),v=vec3(0.),lo=vec3(9.),hi=vec3(-9.);float W=0.,near=1.;vec2 nu=t*uIn;
- for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 o=vec2(float(x),float(y)),p=(t+o)*uIn;vec3 k=Y(texture2D(tC,p).rgb);vec2 d=(o-f)*uR;float w=exp(-1.9*dot(d,d));c+=k*w;W+=w;m+=k;v+=k*k;lo=min(lo,k);hi=max(hi,k);float z=texture2D(tD,p).r;if(z<near){near=z;nu=p;}}
- c/=max(W,1e-5);m/=9.;v=sqrt(max(v/9.-m*m,0.));bool own=texture2D(tM,nu).a<.5;vec4 q=(own?uReC:uRe)*vec4(vUv*2.-1.,near*2.-1.,1.);vec2 h=q.xy/q.w*.5+.5;
- if(uNew>.5||q.w<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.){gl_FragColor=vec4(R(c),1.);return;}
- float mv=length((h-vUv)/uOut),g=own?.9:mix(1.5,1.,min(1.,mv*.12));lo=max(lo,m-v*g);hi=min(hi,m+v*g);vec3 p=Y(hist(h)),e=(hi+lo)*.5,x=(hi-lo)*.5+.004,r=p-e,a=abs(r/x);float n=max(a.x,max(a.y,a.z));if(n>1.)p=e+r/n;
- float k=exp(-1.9*dot(f*uR,f*uR)),al=mix(.055,.17,min(1.,mv*.06))*max(k,.18)*(own?2.2:1.25),wc=al/(1.+c.x),wp=(1.-al)/(1.+p.x);gl_FragColor=vec4(R((c*wc+p*wp)/(wc+wp)),1.);}`;
+// c = the one new sample nearest this dot, for building detail up over time; m = a smooth curve through the nine round it, for anything that has just moved. Limits come from the smooth curve too, so no square edges of the smaller picture can ever show.
+void main(){vec2 s=(vUv-uJ)/uIn,t=floor(s)+.5,f=s-t;vec3 c=vec3(0.),m=vec3(0.),v=vec3(0.),lo,hi;float W=0.,near=1.;vec2 nu=t*uIn,b0=.5*(.5-f)*(.5-f),b1=.75-f*f,b2=.5*(.5+f)*(.5+f);
+ for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 o=vec2(float(x),float(y)),p=(t+o)*uIn;vec3 k=Y(texture2D(tC,p).rgb);vec2 d=(o-f)*uR;float w=exp(-1.9*dot(d,d));c+=k*w;W+=w;float bw=(x<0?b0.x:x>0?b2.x:b1.x)*(y<0?b0.y:y>0?b2.y:b1.y);m+=k*bw;v+=k*k*bw;float z=texture2D(tD,p).r;if(z<near){near=z;nu=p;}}
+ c/=max(W,1e-5);v=sqrt(max(v-m*m,0.));vec3 sm=mix(m,c,.22);bool own=texture2D(tM,nu).a<.5;vec4 q=(own?uReC:uRe)*vec4(vUv*2.-1.,near*2.-1.,1.);vec2 h=q.xy/q.w*.5+.5;
+ if(uNew>.5||q.w<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.){gl_FragColor=vec4(R(sm),1.);return;}
+ float mv=length((h-vUv)/uOut),g=own?.9:mix(1.5,1.,min(1.,mv*.12));g=g*1.15;lo=m-v*g;hi=m+v*g;vec3 p=Y(hist(h)),e=m,x=v*g+.004,r=p-e,a=abs(r/x);float n=max(a.x,max(a.y,a.z));if(n>1.)p=e+r/n;float rej=smoothstep(1.15,2.6,n);c=mix(c,sm,max(rej,min(1.,mv*.05)));
+ float k=exp(-1.9*dot(f*uR,f*uR)),al=mix(.055,.17,min(1.,mv*.06))*max(k,.18)*(own?2.2:1.25);al=mix(al,.34,rej);float wc=al/(1.+c.x),wp=(1.-al)/(1.+p.x);gl_FragColor=vec4(R((c*wc+p*wp)/(wc+wp)),1.);}`;
 
 // gain (before the film curve), shadow tint, highlight tint, saturation, contrast, mono, exposure bias
 const GRADES = {
-  cinema: [[1.025, 1, .972], [-.008, .004, .012], [.024, .010, -.020], 1.02, .12, 0, 1.10],
+  cinema: [[1.02, 1, .978], [-.010, .002, .010], [.018, .008, -.014], 1.16, .25, 0, 1.03],
   neon: [[.98, .97, 1.12], [.012, -.014, .075], [.05, -.012, .05], 1.3, .34, 0, 1.04],
   natural: [[1.005, 1, .995], [0, .001, .003], [.004, .002, -.004], 1.05, .14, 0, 1.08],
   film: [[1.03, 1, .95], [-.03, .035, .06], [.05, .02, -.05], .96, .3, 0, 1.03],

@@ -1,4 +1,5 @@
 // The ground: height field, road ribbon, terrain tiles, water, and the barriers that run beside the road.
+import { relief, shadeLand, heightTexture } from './world-relief.js';
 import * as THREE from 'three';
 import { clamp, lerp, smooth, U } from './shared.js';
 import { worldMat, W, WEATHER } from './world-mat.js';
@@ -29,24 +30,24 @@ export function makeHeight(map, track, def) {
     const f = (x, z, s, d) => {
       const e = Math.abs(d) - wall - 2.4; if (e <= 0) return 0;
       const n = fbm(x / 130, z / 130), m = fbm(x / 34 + 3, z / 34) - .5; let y = smooth(0, 26, e) * (m * 3.2 + .5) + smooth(8, 90, e) * n * 13 + smooth(60, 300, e) * n * 22;
-      if (d > 0) { const E = smooth(130, 1150, e); if (E > 0) y += E * (60 + 640 * Math.pow(ridge(x / 720 + 2.2, z / 720 + 5, 8), 1.2) + 60 * (fbm(x / 90, z / 90, 4) - .5)) + smooth(120, 420, e) * 34 * n; }
+      if (d > 0 && relief) y += Math.max(0, relief.at(x, z)) + smooth(120, 420, e) * 14 * n; else if (d > 0) { const E = smooth(130, 1150, e); if (E > 0) y += E * (60 + 640 * Math.pow(ridge(x / 720 + 2.2, z / 720 + 5, 8), 1.2) + 60 * (fbm(x / 90, z / 90, 4) - .5)) + smooth(120, 420, e) * 34 * n; }
       const u = Math.hypot((x - L[0]) / L[2], (z - L[1]) / L[3]) + (n - .5) * .5, k = (1 - smooth(.8, 1.12, u)) * smooth(4, 20, e); return lerp(y, -6, k) ;
     };
     return f;
   }
   return (x, z, s, d) => { // desert: low swells near the road, badland ridges on the horizon
     const e = Math.abs(d) - wall - 2.4; if (e <= 0) return 0; const n = fbm(x / 170, z / 170), m = fbm(x / 26, z / 26, 3) - .5;
-    return smooth(0, 30, e) * (m * 1.7 + n * 1.4 - .25) + smooth(40, 260, e) * (n * 9 - 2) + (d > 0 ? smooth(420, 1500, e) * 230 * Math.pow(ridge(x / 640, z / 640 + 4, 5), 1.6) : 0);
+    return smooth(0, 30, e) * (m * 1.7 + n * 1.4 - .25) + smooth(40, 260, e) * (n * 9 - 2) + (d > 0 ? relief ? Math.max(0, relief.at(x, z)) : smooth(420, 1500, e) * 230 * Math.pow(ridge(x / 640, z / 640 + 4, 5), 1.6) : 0);
   };
 }
 
 // ---------- shader: what lies beside the road, shared by ribbon and terrain ----------
 const GROUND = /* glsl */`
-uniform sampler2D tTurf,tRock,tAsph; uniform mediump sampler2DArray tPh,tPn; uniform float uPh; varying vec4 vG; float gUrb=0.,gFarm=0.; vec3 gRk=vec3(1.);
+uniform sampler2D tTurf,tRock,tAsph; uniform mediump sampler2DArray tPh,tPn; uniform float uPh; varying vec4 vG; float gUrb=0.,gFarm=0.,gLay=2.; vec3 gRk=vec3(1.);
 vec3 unpackN(vec4 t,vec3 N,float k){vec2 n=(t.xy*2.-1.)*k;vec3 T=normalize(vec3(N.y,-N.x,0.)+1e-5),B=cross(N,T);return normalize(N+vec3(n.x,0.,n.y)*N.y+(T*n.x+B*n.y)*(1.-N.y)*.6);}
 vec4 rockTri(vec3 p,vec3 N){vec3 w=abs(N);w=pow(w,vec3(4.));w/=w.x+w.y+w.z;
   if(uPh>.5){vec4 q=vec4(0);vec3 k=vec3(0);float s=0.;vec3 u=p/7.; // cliff strata on the steep sides, broken stone on top
-   if(w.x>.05){q+=texture(tPn,vec3(u.z,-u.y,2.))*w.x;k+=texture(tPh,vec3(u.z,-u.y,2.)).rgb*w.x;s+=w.x;}if(w.z>.05){q+=texture(tPn,vec3(u.x,-u.y,2.))*w.z;k+=texture(tPh,vec3(u.x,-u.y,2.)).rgb*w.z;s+=w.z;}if(w.y>.05){q+=texture(tPn,vec3(u.xz,3.))*w.y;k+=texture(tPh,vec3(u.xz,3.)).rgb*w.y;s+=w.y;}
+   if(w.x>.05){q+=texture(tPn,vec3(u.z,-u.y,gLay))*w.x;k+=texture(tPh,vec3(u.z,-u.y,gLay)).rgb*w.x;s+=w.x;}if(w.z>.05){q+=texture(tPn,vec3(u.x,-u.y,gLay))*w.z;k+=texture(tPh,vec3(u.x,-u.y,gLay)).rgb*w.z;s+=w.z;}if(w.y>.05){q+=texture(tPn,vec3(u.xz,3.))*w.y;k+=texture(tPh,vec3(u.xz,3.)).rgb*w.y;s+=w.y;}
    q/=s;gRk=k/s*4.;return vec4(q.xy,.30+.5*q.z,.5);}
   vec4 a=vec4(0);if(w.x>.05)a+=texture2D(tRock,p.zy/9.)*w.x;if(w.y>.05)a+=texture2D(tRock,p.xz/9.)*w.y;if(w.z>.05)a+=texture2D(tRock,p.xy/9.)*w.z;return a/(step(.05,w.x)*w.x+step(.05,w.y)*w.y+step(.05,w.z)*w.z);}
 // p world position, dl distance from the lane edge, m planting mask, out: colour, roughness, normal, height 0..1 for puddles
@@ -73,11 +74,11 @@ void landMat(vec3 p,float dl,float m,float dist,inout vec3 c,inout float r,inout
   // alpine: meadow, needle litter under the pines, granite, summer snow high up
   vec3 gr=mix(vec3(.050,.108,.018),vec3(.122,.158,.040),smoothstep(.28,.72,mid.r*.4+big.g*.3+fin.r*.3))*(.42+1.05*t.b)*(.75+.5*t.a)*(.70+.6*fin.g)*cG;
   vec3 fo=mix(vec3(.075,.05,.028),vec3(.05,.062,.02),fin.r)*(.5+.8*t.b)*cF;gr=mix(gr,fo,m*.8);
-  float hi=max(smoothstep(45.,95.,p.y),.85*smoothstep(55.,190.,dist));vec4 rk=rockTri(p,Ng);if(hi>.01){vec3 g0=gRk;vec4 r1=rockTri(p*.085,Ng);vec3 g1=gRk;vec4 r2=rockTri(p*.019+3.,Ng);rk=mix(rk,r1*.5+r2*.5,hi);gRk=mix(g0,sqrt(max(g1*gRk,0.)),hi);}vec3 rc=mix(vec3(.140,.136,.133),vec3(.245,.235,.222),rk.a)*(.4+.85*rk.b)*(.8+.4*mid.g)*gRk;
+  float hi=max(smoothstep(45.,95.,p.y),.85*smoothstep(55.,190.,dist));vec4 rk=rockTri(p,Ng);if(hi>.01){vec3 g0=gRk;gLay=3.;vec4 r1=rockTri(p*.085,Ng);vec3 g1=gRk;vec4 r2=rockTri(p*.019+3.,Ng);rk=mix(rk,r1*.5+r2*.5,hi);gRk=mix(g0,sqrt(max(g1*gRk,0.)),hi);}vec3 rc=mix(vec3(.140,.136,.133),vec3(.245,.235,.222),rk.a)*(.4+.85*rk.b)*(.8+.4*mid.g)*gRk;
   float rs=smoothstep(.17,.33,slope+(rk.b-.5)*.22+smoothstep(130.,330.,p.y+(big.r-.5)*150.)*.35);
   float forest=smoothstep(40.,75.,p.y)*(1.-smoothstep(170.,250.,p.y+(big.g-.5)*120.));vec3 fc=vec3(.020,.036,.016)*(.6+.9*mid.g+.5*(fin.g-.5));
   c=mix(mix(gr,fc,forest*.92),rc,rs);r=mix(.94,.85,rs);N=mix(unpackN(t,Ng,.9*(1.-far)),unpackN(rk,Ng,1.2+1.2*hi),max(rs,hi*.8));ao=mix(ao,.4+.6*rk.b,max(rs,hi*.6));
-  float sn=smoothstep(200.,290.,p.y+(big.r-.5)*120.-slope*330.+(rk.b-.5)*330.+(rk.x-.5)*120.);c=mix(c,vec3(.78,.83,.9),sn);r=mix(r,.7,sn);
+  float sn=smoothstep(270.,390.,p.y+(big.r-.5)*120.-slope*330.+(rk.b-.5)*330.+(rk.x-.5)*120.);c=mix(c,vec3(.78,.83,.9),sn);r=mix(r,.7,sn);
   float shore=smoothstep(.1,-.9,p.y+(mid.r-.5)*.5);c=mix(c,vec3(.17,.155,.13)*(.6+.7*texture2D(tAsph,p.xz/9.).b),shore);ht=.55+(mid.r-.5)*.9;
 #elif MAPID==4
   // the island: meadow, forest floor, field patchwork, beach, granite with snow on the tops, city paving
@@ -88,7 +89,7 @@ void landMat(vec3 p,float dl,float m,float dist,inout vec3 c,inout float r,inout
     vec3 cr=h<.30?vec3(.37,.275,.105):h<.50?vec3(.070,.125,.024):h<.68?vec3(.165,.108,.066):h<.84?vec3(.235,.235,.070):gr/(.42+1.02*t.b);cr*=(.55+.75*t.b)*(.8+.4*mid.g);cr*=1.+.30*nr*sin(rw*(h<.3?9.:5.2)+fin.r*2.);cr*=1.-.35*smoothstep(.45,.2,abs(abs(mod(rw,21.)-10.5)-.9))*(1.-far*.5);
     vec2 e=min(f,1.-f)*vec2(176.,112.);float hd=smoothstep(2.6,1.2,min(e.x,e.y)+(fin.g-.5)*2.);cr=mix(cr,gr*.75,hd);float fk=smoothstep(.35,.6,gFarm)*smoothstep(3.,8.,dl);gr=mix(gr,cr,fk);}
   float cn=m*smoothstep(420.,1000.,dist);gr=mix(gr,vec3(.022,.040,.017)*(.55+1.*mid.g+.5*(fin.g-.5)),cn*.92);
-  vec4 rk=rockTri(p,Ng);float hi=max(smoothstep(70.,150.,p.y),.85*smoothstep(55.,190.,dist));if(hi>.01){vec3 g0=gRk;vec4 r1=rockTri(p*.085,Ng);vec3 g1=gRk;vec4 r2=rockTri(p*.019+3.,Ng);rk=mix(rk,r1*.5+r2*.5,hi*.85);gRk=mix(g0,sqrt(max(g1*gRk,0.)),hi*.85);}
+  vec4 rk=rockTri(p,Ng);float hi=max(smoothstep(70.,150.,p.y),.85*smoothstep(55.,190.,dist));if(hi>.01){vec3 g0=gRk;gLay=3.;vec4 r1=rockTri(p*.085,Ng);vec3 g1=gRk;vec4 r2=rockTri(p*.019+3.,Ng);rk=mix(rk,r1*.5+r2*.5,hi*.85);gRk=mix(g0,sqrt(max(g1*gRk,0.)),hi*.85);}
   vec3 rc=mix(mix(vec3(.26,.215,.165),vec3(.40,.35,.28),rk.a),mix(vec3(.135,.131,.128),vec3(.235,.225,.212),rk.a),smoothstep(8.,60.,p.y))*(.42+.85*rk.b)*(.8+.4*mid.g)*gRk;
   float rs=smoothstep(.17,.33,slope+(rk.b-.5)*.24+(mid.g-.5)*.08+smoothstep(150.,340.,p.y+(big.r-.5)*140.)*.3);
   c=mix(gr,rc,rs);r=mix(r,.84,rs);N=mix(Nf,unpackN(rk,Ng,1.3+1.1*hi),max(rs,hi*.7));ao=mix(ao,.45+.55*rk.b,max(rs,hi*.5));
@@ -260,13 +261,13 @@ export function buildRoad(map, def, track, H, group, info) {
 }
 
 export function buildTerrain(map, def, track, H, group, info) {
-  const mat = landMaterial(map), B = track.bounds, cx = (B.minX + B.maxX) / 2, cz = (B.minZ + B.maxZ) / 2, L = track.length, list = [], water = [];
+  const mat = landMaterial(map), B = track.bounds; if (relief && (map === 'alpine' || map === 'desert')) shadeLand(mat, heightTexture(relief.h, relief.n), relief.x0, relief.z0, relief.cell * (relief.n - 1), relief.n); const cx = (B.minX + B.maxX) / 2, cz = (B.minZ + B.maxZ) / 2, L = track.length, list = [], water = [];
   const X = track.X, Z = track.Z, N = track.N, MIN = map === 'coast' ? 128 : 256, lowD = MIN > 128 ? 10.5 : 19, far = map === 'city' ? 2048 : 4096;
   const q = { s: 0, d: 0 }, find = (x, z) => { const p = track.near(x, z); q.s = p.s; q.d = p.d; return q; };
   const distTo = (x, z) => { let b = 1e18; for (let i = 0; i < N; i += 24) { const a = X[i] - x, c = Z[i] - z, e = a * a + c * c; if (e < b) b = e; } return Math.sqrt(b); };
   const ground = (x, z) => { const p = find(x, z), a = Math.abs(p.d); let y = H(x, z, p.s, p.d); if (a < lowD) y = Math.min(y, 0) - .75; else if (a < 19) y -= .12; return y; };
   const tile = (x0, z0, size) => {
-    const n = map === 'city' && z0 > -420 && distTo(x0 + size / 2, z0 + size / 2) > size * .71 + 24 ? 4 : size <= MIN ? 32 : map === 'alpine' && size >= 512 ? 48 : 28, st = size / n, M = n + 3, ys = new Float32Array(M * M), ds = new Float32Array(M * M), ss = new Float32Array(M * M); let s0 = null, lowest = 1e9, highest = -1e9;
+    const n = map === 'city' && z0 > -420 && distTo(x0 + size / 2, z0 + size / 2) > size * .71 + 24 ? 4 : size <= MIN ? 32 : size >= 512 && relief && map !== 'roam' ? 84 : map === 'alpine' && size >= 512 ? 48 : 28, st = size / n, M = n + 3, ys = new Float32Array(M * M), ds = new Float32Array(M * M), ss = new Float32Array(M * M); let s0 = null, lowest = 1e9, highest = -1e9;
     for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const x = x0 + (i - 1) * st, z = z0 + (j - 1) * st, k = j * M + i; ys[k] = ground(x, z); let s = q.s; if (s0 === null) s0 = s; if (s - s0 > L / 2) s -= L; else if (s - s0 < -L / 2) s += L; ss[k] = s; ds[k] = q.d; lowest = Math.min(lowest, ys[k]); highest = Math.max(highest, ys[k]); }
     if (def.water != null && lowest < def.water + .3) water.push([x0, z0, size, n, ys, M]);
     if (highest < (def.water ?? -99) - 2.4) return;

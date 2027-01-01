@@ -422,6 +422,8 @@ export function createUI(host, { spec, settings, custom, track, canvas, starter 
   const [mk, md] = splitName(spec);
   const nameplate = cls => { const n = el('div', 'kd-title ' + cls, mk ? el('span', 'mk', mk) : null, el('span', 'md', md)); if (md.length > 14) n.classList.add('long'); syncs.push(() => { n.hidden = settings.showName === false; }); n.hidden = settings.showName === false; return n; };
   const flash = nameplate('kd-flash'); let flashT = 0; hud.append(flash);
+  const coinN = el('b'), coinS = el('small'), coinBox = el('div', 'kd-coin kd-num', el('i'), coinN, coinS); let coinT = 0; coinBox.hidden = true; hud.append(coinBox);
+  function coins(n, note) { coinBox.hidden = false; text(coinN, n.toLocaleString('en')); if (note) { text(coinS, note); coinBox.classList.add('on'); clearTimeout(coinT); coinT = setTimeout(() => coinBox.classList.remove('on'), 3200); } }
   function introduce() { flash.classList.remove('on'); void flash.offsetWidth; flash.classList.add('on'); clearTimeout(flashT); flashT = setTimeout(() => flash.classList.remove('on'), 4200); }
 
   // ---------- garage figures, measured by the same physics that drives the car ----------
@@ -575,11 +577,11 @@ export function createUI(host, { spec, settings, custom, track, canvas, starter 
     light(L.abs, L.abs.t > 0); light(L.tc, L.tc.t > 0); light(L.esc, L.esc.t > 0); light(L.hand, !!input.hand);
     text(wxTime, clock(st.time ?? settings.time)); dress();
   }
-  function dispose() { dead.abort(); unlisten(); clearTimeout(tstT); clearTimeout(flashT); setHorn(false); stage.remove(); resizeFns = []; }
+  function dispose() { dead.abort(); unlisten(); clearTimeout(tstT); clearTimeout(flashT); clearTimeout(coinT); setHorn(false); stage.remove(); resizeFns = []; }
 
   setTimeout(() => { if (!dead.signal.aborted) art ??= f1 ? f1WheelArt(spec.look.paint) : wheelArt(spec.cabin, custom.caliper); }, 50);      // shaded while the loading screen is up, not on the first frame of driving
   layout(true); if (track) setTrack(track); dress(); vis(); ldl.hidden = true; document.fonts?.ready.then(() => { cluKey = ''; });
   on(host, 'scroll', () => { host.scrollTop = host.scrollLeft = 0; });
-  Object.assign(ui, { update, show, toast, setLoading, error, setTrack, layout, toLocal, dispose, refresh, setWorld, introduce, atlas, onResize: f => { resizeFns.push(f); }, wheelDom: wheelEl, startTilt, recentre: () => tilt.zero() });
+  Object.assign(ui, { coins, update, show, toast, setLoading, error, setTrack, layout, toLocal, dispose, refresh, setWorld, introduce, atlas, onResize: f => { resizeFns.push(f); }, wheelDom: wheelEl, startTilt, recentre: () => tilt.zero() });
   return Object.defineProperties(ui, { mode: { get: () => mode }, tilt: { get: () => ({ on: tilt.on, seen: tilt.seen, deg: tilt.ang * 180 / PI, flat: tilt.flat }) } });
 }
